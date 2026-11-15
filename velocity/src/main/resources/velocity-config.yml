@@ -1,0 +1,189 @@
+# =======================================================
+#               GahvilaCore - Velocity Proxy
+# =======================================================
+
+# -------------------------------------------------------
+# Song Download Server
+# -------------------------------------------------------
+# HTTP/HTTPS web directory URL listing .nbs files (e.g., Apache/Nginx directory listing).
+# If configured, Velocity will automatically query and download songs from this server
+# on startup and whenever '/music reload' is executed.
+# Leave blank to only use local files in plugins/GahvilaCore/songs/
+download-server-url: ""
+download-server-username: "admin"
+download-server-password: "1234"
+
+# -------------------------------------------------------
+# Gahvila Resource Pack (Optional)
+# -------------------------------------------------------
+# Direct URL to Gahvila-paketti (e.g. Instruments.zip / GahvilaPack.zip).
+# If left blank, it defaults to: <download-server-url>/Instruments.zip
+gahvila-pack-url: ""
+# Optional SHA-1 hash of the resource pack (40 hex characters)
+gahvila-pack-hash: ""
+# Message shown when prompting player to download the pack
+gahvila-pack-prompt: "Lataa resurssipaketti parasta pelikokemusta varten."
+# Whether the resource pack is mandatory to play on the proxy (default: false)
+gahvila-pack-required: false
+
+# -------------------------------------------------------
+# Playback Defaults
+# -------------------------------------------------------
+# Default playback volume for new players (1 - 10)
+default-volume: 5
+# Whether crossfade between songs is enabled by default
+default-crossfade: true
+
+# -------------------------------------------------------
+# Allowed Minecraft Versions
+# -------------------------------------------------------
+# Whitelist of allowed Minecraft versions.
+# If empty, all Minecraft versions are allowed.
+# Example:
+# allowed-versions:
+#   - "1.21.3"
+#   - "1.21.1"
+#   - "1.20.4"
+allowed-versions: []
+
+# -------------------------------------------------------
+# Private Messaging (/msg, /tell, /w, /r, /reply)
+# -------------------------------------------------------
+messaging:
+  enabled: true
+  format-sender: "<gray>[<gold>minä</gold> <yellow>→</yellow> <gold><receiver></gold>]</gray> <white><message></white>"
+  format-receiver: "<gray>[<gold><sender></gold> <yellow>→</yellow> <gold>minä</gold>]</gray> <white><message></white>"
+  player-not-found: "<red>Pelaajaa ei löytynyt tai hän ei ole paikalla.</red>"
+  no-reply-target: "<red>Sinulla ei ole ketään kenelle vastata.</red>"
+  cannot-message-self: "<red>Et voi lähettää viestiä itsellesi.</red>"
+  usage-msg: "<red>Käyttö: /msg <pelaaja> <viesti></red>"
+  usage-reply: "<red>Käyttö: /r <viesti></red>"
+
+# -------------------------------------------------------
+# Discord Integration
+# -------------------------------------------------------
+discord:
+  # Discord bot token (required to receive chat in-game and show bot activity)
+  token: ''
+  # The Discord text channel ID to bridge chat with
+  channel_id: ''
+  # Webhook URL for this channel (recommended; renders player avatar & username)
+  webhook_url: ''
+
+  # Whether to broadcast player join and leave messages to Discord
+  broadcast_events: true
+
+  # Outbound message templates
+  messages:
+    chat_message: '**<username>**: <message>'
+    join_message: '**<username>** liittyi palvelimelle.'
+    leave_message: '**<username>** poistui palvelimelta.'
+
+  # Webhook payload formatting
+  webhook:
+    avatar_url: 'http://cravatar.eu/avatar/<uuid>/128.png'
+    username: '<username>'
+    message: '<message>'
+
+  # Options
+  show_bot_messages: false
+  show_attachments_ingame: true
+  show_stickers_ingame: true
+  show_activity: true
+  activity_text: 'pelaa <amount> pelaajan kanssa'
+  enable_mentions: true
+  enable_everyone_and_here: false
+  prefer_webhook: true
+
+# In-game chat format for Discord messages
+# Available placeholders: <message> <nickname> <role_color> <username> <attachments> <discord_format> <reply_format> <username_format>
+minecraft:
+  format: '<discord_format> <reply_format><username_format> <yellow>»</yellow> <reset><message><attachments>'
+  discord_format: '<color:#5865F2><b>DC</b><reset>'
+  username_format: '<color:<role_color>><hover:show_text:<username>><nickname></hover><reset>'
+  mention_format: '<color:<role_color>><underlined>@<nickname></underlined></color>'
+  reply_format: '<dark_gray><click:open_url:<reply_url>>[<color:#4abdff>←<color:<reply_role_color>><hover:show_text:<reply_username>><reply_nickname></hover><dark_gray>]</click><reset> '
+  attachment_format: '<dark_gray><click:open_url:<attachment_url>>[<color:#4abdff>Tiedosto<dark_gray>]</click><reset>'
+  sticker_format: '<dark_gray><click:open_url:<sticker_url>>[<color:#4abdff>Tarra<dark_gray>]</click><reset>'
+
+# -------------------------------------------------------
+# SlashServer / Server Switching Commands
+# -------------------------------------------------------
+slash-server:
+  enabled: true
+  # Optional aliases for servers
+  # Example:
+  #   aula:
+  #     - "hub"
+  #     - "lobby"
+  aliases:
+    aula:
+      - "hub"
+      - "lobby"
+  # If true, players require 'gahvilacore.server.<servername>' or 'slashserver.<servername>' permission
+  require-permission: false
+  # Messages
+  messages:
+    already-connected: "<red>Olet jo yhdistettynä palvelimelle <gold><server></gold>.</red>"
+    connecting: "<gray>Yhdistetään palvelimelle <gold><server></gold>...</gray>"
+    connection-failed: "<red>Yhteys palvelimelle <gold><server></gold> epäonnistui.</red>"
+    connection-in-progress: "<red>Yhteys palvelimelle on jo muodostumassa...</red>"
+    no-permission: "<red>Sinulla ei ole oikeutta siirtyä tälle palvelimelle.</red>"
+
+# -------------------------------------------------------
+# Command Forwarder (Paper -> Velocity)
+# -------------------------------------------------------
+command-forwarder:
+  enabled: true
+  # Whitelist of base command names allowed to be forwarded from backend servers
+  allowed-commands:
+    - "music"
+    - "server"
+    - "servers"
+    - "survival"
+    - "aula"
+    - "hub"
+    - "lobby"
+    - "profile"
+    - "ping"
+    - "msg"
+    - "tell"
+    - "w"
+    - "r"
+    - "reply"
+
+# -------------------------------------------------------
+# MOTD & Server List Ping Optimizer
+# -------------------------------------------------------
+motd:
+  enabled: true
+  # Path to 64x64 server icon (relative to plugins/GahvilaCore/ or Velocity root directory)
+  icon: "server-icon.png"
+  # Allow 8-bit indexed palette quantization if it yields a smaller PNG than lossless RGBA
+  quantize-palette: true
+  # Max players shown in server list (-1 to use Velocity's configured show-max-players)
+  max-players: -1
+  # MOTD lines (MiniMessage supported). Placeholders: <online>, <max>
+  # If multiple entries are listed, one is chosen randomly per ping.
+  entries:
+    - line1: "A Minecraft Server"
+      line2: ""
+
+# -------------------------------------------------------
+# Automatic Server Reconnection & Holding
+# -------------------------------------------------------
+reconnect:
+  # Whether to hold players in the world and automatically reconnect them when a subserver goes down
+  enabled: true
+  # Timeout in seconds before falling back to lobby/aula or disconnecting (default: 60s)
+  timeout-seconds: 60
+  # Action bar message shown while holding (%seconds% placeholder for remaining seconds)
+  actionbar-message: "<gold><bold>Palvelin käynnistyy uudelleen...</bold></gold> <gray>Yhdistetään automaattisesti... (%seconds%s)</gray>"
+  # Whether to freeze players in place to prevent void falls or chunk clipping while offline
+  freeze-player: true
+  # Subservers to exclude from reconnect holding (empty = all enabled)
+  excluded-servers: []
+
+
+
+

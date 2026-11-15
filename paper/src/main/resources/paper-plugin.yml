@@ -1,0 +1,21 @@
+name: GahvilaCore
+version: '3.0-SNAPSHOT'
+main: net.gahvila.gahvilacore.GahvilaCore
+authors: [Gahvila]
+api-version: '1.21'
+load: STARTUP
+dependencies:
+  server:
+    packetevents:
+      required: false
+      load: BEFORE
+    WorldGuard:
+      required: false
+    PlotSquared:
+      required: false
+      load: OMIT
+      join-classpath: true
+    LuckPerms:
+      required: true
+    PlaceholderAPI:
+      required: true

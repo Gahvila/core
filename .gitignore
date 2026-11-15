@@ -1,5 +1,6 @@
 # User-specific stuff
 .idea/
+.vscode/
 
 *.iml
 *.ipr
@@ -112,9 +113,10 @@ buildNumber.properties
 # Common working directory
 run/
 
-# Project exclude paths
-/.gradle/
-/build/
-/.idea/
-/.idea/
-/.idea/
+# Python
+__pycache__/
+*.pyc
+
+# Gradle & build outputs (root and subprojects)
+.gradle/
+build/
