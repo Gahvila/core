@@ -54,6 +54,9 @@ public class PaperReconnectListener implements Listener, PluginMessageListener {
                 long mostSig = in.readLong();
                 long leastSig = in.readLong();
                 UUID uuid = new UUID(mostSig, leastSig);
+                if (!uuid.equals(player.getUniqueId())) {
+                    return;
+                }
 
                 double x = 0;
                 double y = 0;
@@ -68,6 +71,13 @@ public class PaperReconnectListener implements Listener, PluginMessageListener {
                     z = in.readDouble();
                     yaw = in.readFloat();
                     pitch = in.readFloat();
+                    if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                            || !Float.isFinite(yaw) || !Float.isFinite(pitch)
+                            || Math.abs(x) > 30_000_000.0 || Math.abs(z) > 30_000_000.0
+                            || y < -512.0 || y > 2048.0) {
+                        return;
+                    }
+                    pitch = Math.max(-90.0f, Math.min(90.0f, pitch));
                     hasCoords = (x != 0 || y != 0 || z != 0);
                 }
 
@@ -75,9 +85,8 @@ public class PaperReconnectListener implements Listener, PluginMessageListener {
                 PENDING_RESTORES.put(uuid, restore);
 
                 // If the player is already online and hasn't been teleported yet, apply restore immediately
-                Player targetPlayer = Bukkit.getPlayer(uuid);
-                if (targetPlayer != null && targetPlayer.isOnline() && !RESTORED_PLAYERS.contains(uuid)) {
-                    applyRestore(targetPlayer, restore);
+                if (player.isOnline() && !RESTORED_PLAYERS.contains(uuid)) {
+                    applyRestore(player, restore);
                 }
             }
         } catch (Exception ignored) {}

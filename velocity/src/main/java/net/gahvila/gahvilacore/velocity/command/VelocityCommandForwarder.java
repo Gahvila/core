@@ -62,8 +62,9 @@ public class VelocityCommandForwarder {
             // Default safe commands
             newAllowed.addAll(List.of(
                     "music", "server", "servers", "survival", "aula", "hub", "lobby",
-                    "profile", "ping", "msg", "tell", "w", "r", "reply"
-            ));
+                    "profile", "profiili", "lang", "language", "kieli", "prefix", "afk", "playtime", "golikot",
+                    "tpatoggle",
+                    "discord", "rules", "ping", "msg", "tell", "w", "r", "reply"));
         }
 
         this.allowedCommands.clear();
@@ -87,7 +88,8 @@ public class VelocityCommandForwarder {
             return;
         }
 
-        // SECURITY CHECK 1: Ensure message originates from an authenticated backend ServerConnection
+        // SECURITY CHECK 1: Ensure message originates from an authenticated backend
+        // ServerConnection
         if (!(event.getSource() instanceof ServerConnection conn)) {
             logger.warn("Rejected command forward: packet did not originate from a backend ServerConnection.");
             return;
@@ -106,9 +108,11 @@ public class VelocityCommandForwarder {
 
             Player player = conn.getPlayer();
 
-            // SECURITY CHECK 2: Player UUID in payload must match the player on this ServerConnection
+            // SECURITY CHECK 2: Player UUID in payload must match the player on this
+            // ServerConnection
             if (!player.getUniqueId().equals(playerUuid)) {
-                logger.warn("Rejected command forward: UUID mismatch. Payload UUID '{}' does not match connection player '{}' ({})",
+                logger.warn(
+                        "Rejected command forward: UUID mismatch. Payload UUID '{}' does not match connection player '{}' ({})",
                         playerUuid, player.getUsername(), player.getUniqueId());
                 return;
             }
@@ -124,7 +128,8 @@ public class VelocityCommandForwarder {
 
             // SECURITY CHECK 3: Length sanity check
             if (commandLine.length() > 256) {
-                logger.warn("Rejected command forward from {}: command length exceeds 256 characters.", player.getUsername());
+                logger.warn("Rejected command forward from {}: command length exceeds 256 characters.",
+                        player.getUsername());
                 return;
             }
 
@@ -137,7 +142,8 @@ public class VelocityCommandForwarder {
             // SECURITY CHECK 5: Command whitelist validation
             String baseCommand = commandLine.split("\\s+")[0].toLowerCase(Locale.ROOT);
             if (!allowedCommands.contains(baseCommand)) {
-                logger.warn("Blocked forwarded command '{}' from server '{}' for player {} (not in command-forwarder.allowed-commands whitelist).",
+                logger.warn(
+                        "Blocked forwarded command '{}' from server '{}' for player {} (not in command-forwarder.allowed-commands whitelist).",
                         baseCommand, conn.getServerInfo().getName(), player.getUsername());
                 return;
             }
@@ -166,4 +172,3 @@ public class VelocityCommandForwarder {
         }
     }
 }
-

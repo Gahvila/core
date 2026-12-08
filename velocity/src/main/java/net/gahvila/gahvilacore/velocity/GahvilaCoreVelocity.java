@@ -8,19 +8,52 @@ import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
+import de.leonhard.storage.Yaml;
+import net.gahvila.gahvilacore.currency.CurrencyRepository;
+import net.gahvila.gahvilacore.currency.GolikotAPI;
+import net.gahvila.gahvilacore.database.DatabaseConfig;
+import net.gahvila.gahvilacore.database.MariaDbManager;
+import net.gahvila.gahvilacore.database.PlayerDataRepository;
+import net.gahvila.gahvilacore.punish.PunishmentRepository;
+import net.gahvila.gahvilacore.velocity.actionbar.VelocityActionBarManager;
+import net.gahvila.gahvilacore.velocity.afk.VelocityAfkCommand;
+import net.gahvila.gahvilacore.velocity.afk.VelocityAfkManager;
 import net.gahvila.gahvilacore.velocity.broadcast.VelocityBroadcastListener;
 import net.gahvila.gahvilacore.velocity.chat.VelocityChatManager;
 import net.gahvila.gahvilacore.velocity.command.VelocityAdminCommand;
 import net.gahvila.gahvilacore.velocity.command.VelocityCommandForwarder;
+import net.gahvila.gahvilacore.velocity.command.VelocityInfoCommands;
 import net.gahvila.gahvilacore.velocity.command.VelocityPingCommand;
 import net.gahvila.gahvilacore.velocity.command.VelocityPrivateMessageCommand;
+import net.gahvila.gahvilacore.velocity.commandwhitelist.VelocityCommandWhitelistCommand;
+import net.gahvila.gahvilacore.velocity.commandwhitelist.VelocityCommandWhitelistManager;
+import net.gahvila.gahvilacore.velocity.currency.VelocityCurrencyManager;
+import net.gahvila.gahvilacore.velocity.currency.VelocityGolikotCommand;
+import net.gahvila.gahvilacore.velocity.currency.VelocityRankShopDialogMenu;
+import net.gahvila.gahvilacore.velocity.currency.VelocityRankShopManager;
+import net.gahvila.gahvilacore.velocity.database.VelocityPlayerDataService;
+import net.gahvila.gahvilacore.velocity.dialog.VelocityDialogClickListener;
 import net.gahvila.gahvilacore.velocity.discord.VelocityDiscordManager;
 import net.gahvila.gahvilacore.velocity.motd.VelocityMotdManager;
 import net.gahvila.gahvilacore.velocity.music.VelocityMusicCommand;
 import net.gahvila.gahvilacore.velocity.music.VelocityMusicDialogMenu;
 import net.gahvila.gahvilacore.velocity.music.VelocityMusicEvents;
 import net.gahvila.gahvilacore.velocity.music.VelocityMusicManager;
+import net.gahvila.gahvilacore.velocity.music.VelocityMusicStatsManager;
+import net.gahvila.gahvilacore.velocity.placeholder.VelocityTabPlaceholders;
+import net.gahvila.gahvilacore.velocity.playtime.VelocityPlaytimeCommand;
+import net.gahvila.gahvilacore.velocity.playtime.VelocityPlaytimeManager;
+import net.gahvila.gahvilacore.velocity.prefix.VelocityPrefixCommand;
+import net.gahvila.gahvilacore.velocity.prefix.VelocityPrefixDialogMenu;
+import net.gahvila.gahvilacore.velocity.prefix.VelocityPrefixManager;
+import net.gahvila.gahvilacore.velocity.profile.VelocityLangCommand;
+import net.gahvila.gahvilacore.velocity.profile.VelocityProfileCommand;
+import net.gahvila.gahvilacore.velocity.profile.VelocityProfileDialogMenu;
 import net.gahvila.gahvilacore.velocity.profile.VelocityProfileManager;
+import net.gahvila.gahvilacore.velocity.punish.VelocityPunishmentCommands;
+import net.gahvila.gahvilacore.velocity.punish.VelocityPunishmentManager;
+import net.gahvila.gahvilacore.velocity.reconnect.VelocityReconnectManager;
+import net.gahvila.gahvilacore.velocity.security.VelocityPluginMessageGuard;
 import net.gahvila.gahvilacore.velocity.server.VelocitySlashServerManager;
 import net.gahvila.gahvilacore.velocity.tracker.PlayerPositionTracker;
 import net.gahvila.gahvilacore.velocity.version.VelocityVersionBlocker;
@@ -37,7 +70,9 @@ import java.nio.file.Path;
         authors = {"Gahvila"},
         dependencies = {
                 @Dependency(id = "packetevents", optional = false),
-                @Dependency(id = "libertybans", optional = true)
+                @Dependency(id = "luckperms", optional = true),
+                @Dependency(id = "tab", optional = true),
+                @Dependency(id = "signedvelocity", optional = true)
         }
 )
 public class GahvilaCoreVelocity {
@@ -50,23 +85,51 @@ public class GahvilaCoreVelocity {
 
     private PlayerPositionTracker positionTracker;
     private VelocityRegistryFixListener registryFixListener;
+    private MariaDbManager mariaDbManager;
+    private PlayerDataRepository playerDataRepository;
+    private CurrencyRepository currencyRepository;
+    private PunishmentRepository punishmentRepository;
+    private VelocityPlayerDataService playerDataService;
+    private VelocityPunishmentManager punishmentManager;
+    private VelocityPunishmentCommands punishmentCommands;
+    private VelocityCurrencyManager currencyManager;
+    private VelocityRankShopManager rankShopManager;
+    private VelocityRankShopDialogMenu rankShopDialogMenu;
+    private VelocityGolikotCommand golikotCommand;
+    private VelocityActionBarManager actionBarManager;
     private VelocityMusicManager musicManager;
+    private VelocityMusicStatsManager musicStatsManager;
     private VelocityMusicDialogMenu dialogMenu;
     private VelocityMusicCommand musicCommand;
 
     // Proxy features
     private VelocityBroadcastListener broadcastListener;
     private VelocityPingCommand pingCommand;
+    private VelocityInfoCommands infoCommands;
     private VelocityVersionBlocker versionBlocker;
     private VelocityAdminCommand adminCommand;
     private VelocityDiscordManager discordManager;
     private VelocityChatManager chatManager;
     private VelocityPrivateMessageCommand privateMessageCommand;
+    private VelocityPrefixManager prefixManager;
+    private VelocityPrefixDialogMenu prefixDialogMenu;
+    private VelocityPrefixCommand prefixCommand;
+    private VelocityPlaytimeManager playtimeManager;
+    private VelocityPlaytimeCommand playtimeCommand;
+    private VelocityAfkManager afkManager;
+    private VelocityAfkCommand afkCommand;
     private VelocityProfileManager profileManager;
+    private VelocityProfileDialogMenu profileDialogMenu;
+    private VelocityProfileCommand profileCommand;
+    private VelocityLangCommand langCommand;
+    private VelocityDialogClickListener dialogClickListener;
+    private VelocityTabPlaceholders tabPlaceholders;
     private VelocitySlashServerManager slashServerManager;
     private VelocityCommandForwarder commandForwarder;
+    private VelocityCommandWhitelistManager commandWhitelistManager;
+    private VelocityCommandWhitelistCommand commandWhitelistCommand;
     private VelocityMotdManager motdManager;
-    private net.gahvila.gahvilacore.velocity.reconnect.VelocityReconnectManager reconnectManager;
+    private VelocityReconnectManager reconnectManager;
 
     @Inject
     public GahvilaCoreVelocity(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
@@ -92,27 +155,112 @@ public class GahvilaCoreVelocity {
         // 1. Setup directories and default configuration
         setupFiles();
 
+        // 1b. Register C2S internal plugin-message firewall before channel listeners
+        this.server.getEventManager().register(this, new VelocityPluginMessageGuard(logger));
+
         // 2. Initialize and register packet position/yaw tracker and registry fix listener
         this.positionTracker = new PlayerPositionTracker();
         this.positionTracker.register();
         this.registryFixListener = new VelocityRegistryFixListener();
         this.registryFixListener.register();
 
-        // 3. Initialize Profile manager
-        this.profileManager = new VelocityProfileManager(this, server, logger);
+        // 3. Initialize shared MariaDB pool, repository, and session data service
+        Yaml proxyConfig = new Yaml("config.yml", dataDirectory.toString());
+        DatabaseConfig dbConfig = DatabaseConfig.fromYaml(proxyConfig, 10);
+        this.mariaDbManager = new MariaDbManager(dbConfig, logger, "GahvilaCore-Velocity");
+        this.mariaDbManager.init();
+        this.playerDataRepository = new PlayerDataRepository(mariaDbManager, logger);
+        this.currencyRepository = new CurrencyRepository(mariaDbManager, logger);
+        this.punishmentRepository = new PunishmentRepository(mariaDbManager, logger);
+        this.playerDataService = new VelocityPlayerDataService(server, playerDataRepository, logger);
+        this.server.getEventManager().register(this, playerDataService);
+
+        this.punishmentManager = new VelocityPunishmentManager(server, logger, dataDirectory, punishmentRepository);
+        this.punishmentManager.init();
+        this.server.getEventManager().register(this, punishmentManager);
+        this.punishmentCommands = new VelocityPunishmentCommands(this, server, punishmentManager);
+        this.punishmentCommands.register();
+
+        // 4. Initialize Prefix, Playtime (MariaDB), AFK, Currency (Ⓖolikot), and Profile managers
+        this.prefixManager = new VelocityPrefixManager(this, server, playerDataService, logger);
+        this.prefixManager.init();
+        this.server.getEventManager().register(this, prefixManager);
+
+        this.playtimeManager = new VelocityPlaytimeManager(this, server, logger, playerDataService);
+        this.playtimeManager.init();
+        this.server.getEventManager().register(this, playtimeManager);
+
+        this.currencyManager = new VelocityCurrencyManager(
+                this, server, logger, dataDirectory, currencyRepository, playerDataService, playtimeManager
+        );
+        this.currencyManager.init();
+        this.server.getEventManager().register(this, currencyManager);
+
+        this.rankShopManager = new VelocityRankShopManager(
+                server, logger, dataDirectory, currencyManager, prefixManager
+        );
+        this.rankShopManager.init();
+        this.rankShopDialogMenu = new VelocityRankShopDialogMenu(rankShopManager, currencyManager, positionTracker);
+
+        this.afkManager = new VelocityAfkManager(this, server, dataDirectory, positionTracker, playtimeManager);
+        this.afkManager.init();
+        this.server.getEventManager().register(this, afkManager);
+
+        this.profileManager = new VelocityProfileManager(this, server, playerDataService, logger);
+        this.profileManager.setPunishmentManager(punishmentManager);
+        this.profileManager.init();
         this.profileManager.registerChannel();
         this.server.getEventManager().register(this, profileManager);
 
-        // 4. Initialize Velocity music manager & dialogs
-        this.musicManager = new VelocityMusicManager(this, server, logger, dataDirectory, positionTracker);
+        // 5. Initialize Velocity ActionBar compositor, music manager & dialogs
+        this.actionBarManager = new VelocityActionBarManager(this, server);
+        this.actionBarManager.init();
+        this.server.getEventManager().register(this, actionBarManager);
+
+        this.musicManager = new VelocityMusicManager(this, server, logger, dataDirectory, positionTracker, playerDataService);
+        this.musicManager.setActionBarManager(actionBarManager);
+        this.musicStatsManager = new VelocityMusicStatsManager(this, server, logger, musicManager, mariaDbManager);
+        this.musicStatsManager.init();
+        this.musicManager.setStatsManager(musicStatsManager);
         this.musicManager.registerChannel();
         this.dialogMenu = new VelocityMusicDialogMenu(musicManager);
+        this.dialogMenu.startHubRefresher(this, server);
 
-        // 5. Register commands
+        // 5. Initialize Prefix & Profile dialog menus + PacketEvents custom click listener
+        this.prefixDialogMenu = new VelocityPrefixDialogMenu(prefixManager);
+        this.profileDialogMenu = new VelocityProfileDialogMenu(
+                profileManager, prefixManager, playtimeManager, prefixDialogMenu, positionTracker, currencyManager, rankShopManager
+        );
+        this.dialogClickListener = new VelocityDialogClickListener(
+                this, server, profileDialogMenu, prefixDialogMenu, rankShopDialogMenu
+        );
+        this.dialogClickListener.register();
+
+        // 6. Register commands
         this.musicCommand = new VelocityMusicCommand(this, server, musicManager, dialogMenu);
         this.musicCommand.register();
 
-        // 6. Initialize & register proxy features (Ping, Broadcasts, Version Blocker)
+        this.prefixCommand = new VelocityPrefixCommand(this, server, prefixManager, prefixDialogMenu);
+        this.prefixCommand.register();
+
+        this.profileCommand = new VelocityProfileCommand(this, server, profileManager, profileDialogMenu);
+        this.profileCommand.register();
+
+        this.langCommand = new VelocityLangCommand(this, server, profileManager, profileDialogMenu);
+        this.langCommand.register();
+
+        this.afkCommand = new VelocityAfkCommand(this, server, afkManager);
+        this.afkCommand.register();
+
+        this.playtimeCommand = new VelocityPlaytimeCommand(this, server, playtimeManager);
+        this.playtimeCommand.register();
+
+        this.golikotCommand = new VelocityGolikotCommand(server, currencyManager, rankShopDialogMenu, playerDataRepository);
+        this.golikotCommand.register();
+
+        this.infoCommands = new VelocityInfoCommands(this, server);
+        this.infoCommands.register();
+
         this.pingCommand = new VelocityPingCommand(server);
         this.pingCommand.register();
 
@@ -125,40 +273,57 @@ public class GahvilaCoreVelocity {
         this.versionBlocker = new VelocityVersionBlocker(server, logger, dataDirectory);
         this.server.getEventManager().register(this, versionBlocker);
 
-        // 7. Initialize Discord bridge & Cross-server Chat
+        // 7. Initialize Discord bridge & Global Velocity Chat (SignedVelocity)
         this.discordManager = new VelocityDiscordManager(this, server, logger, dataDirectory);
         this.discordManager.init();
 
-        this.chatManager = new VelocityChatManager(server, logger, discordManager);
-        this.chatManager.registerChannel();
+        this.chatManager = new VelocityChatManager(server, logger, dataDirectory, discordManager, prefixManager, profileManager);
+        this.chatManager.setPunishmentManager(punishmentManager);
+        this.chatManager.init();
         this.server.getEventManager().register(this, chatManager);
 
         this.privateMessageCommand = new VelocityPrivateMessageCommand(this, server, dataDirectory);
         this.privateMessageCommand.register();
 
-        this.slashServerManager = new net.gahvila.gahvilacore.velocity.server.VelocitySlashServerManager(this, server, logger, dataDirectory);
+        this.slashServerManager = new VelocitySlashServerManager(this, server, logger, dataDirectory);
         this.slashServerManager.register();
 
         this.commandForwarder = new VelocityCommandForwarder(this, server, logger, dataDirectory);
         this.commandForwarder.registerChannel();
         this.server.getEventManager().register(this, commandForwarder);
 
+        this.commandWhitelistManager = new VelocityCommandWhitelistManager(server, dataDirectory, logger);
+        this.server.getEventManager().register(this, commandWhitelistManager);
+        this.commandWhitelistCommand = new VelocityCommandWhitelistCommand(this, server, commandWhitelistManager);
+        this.commandWhitelistCommand.register();
+
         this.motdManager = new VelocityMotdManager(this, server, logger, dataDirectory);
         this.motdManager.init();
         this.server.getEventManager().register(this, motdManager);
 
         // 8. Reconnect holding manager
-        this.server.getChannelRegistrar().register(net.gahvila.gahvilacore.velocity.reconnect.VelocityReconnectManager.RECONNECT_CHANNEL);
-        this.reconnectManager = new net.gahvila.gahvilacore.velocity.reconnect.VelocityReconnectManager(
+        this.server.getChannelRegistrar().register(VelocityReconnectManager.RECONNECT_CHANNEL);
+        this.reconnectManager = new VelocityReconnectManager(
                 this, server, logger, dataDirectory, positionTracker
         );
         this.reconnectManager.register();
         this.server.getEventManager().register(this, reconnectManager);
 
-        // 7. Register proxy music listeners
+        // 9. Register proxy music listeners
         this.server.getEventManager().register(this, new VelocityMusicEvents(this, this.server, musicManager, positionTracker));
 
-        // 7. Load songs and initialize radio
+        // 10. Hook NEZNAMY TAB placeholders if TAB is loaded
+        if (this.server.getPluginManager().isLoaded("tab")) {
+            this.tabPlaceholders = new VelocityTabPlaceholders(
+                    server, logger, prefixManager, afkManager, playtimeManager, currencyManager
+            );
+            this.tabPlaceholders.init();
+            this.prefixManager.setOnPrefixChangeListener(this.tabPlaceholders::refreshPrefix);
+            this.afkManager.setOnAfkChangeListener(this.tabPlaceholders::refreshAfk);
+            this.currencyManager.setOnBalanceChangeListener(this.tabPlaceholders::refreshGolikot);
+        }
+
+        // 11. Load songs and initialize radio
         this.musicManager.loadSongs(time -> {
             logger.info("GahvilaCore loaded songs in {} ms.", time);
         });
@@ -197,8 +362,32 @@ public class GahvilaCoreVelocity {
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
         logger.info("Shutting down GahvilaCore on Velocity...");
+        if (dialogClickListener != null) {
+            dialogClickListener.unregister();
+        }
+        if (afkManager != null) {
+            afkManager.shutdown();
+        }
+        if (playtimeManager != null) {
+            playtimeManager.shutdown();
+        }
+        if (currencyManager != null) {
+            currencyManager.shutdown();
+        }
+        if (prefixManager != null) {
+            prefixManager.shutdown();
+        }
+        if (profileManager != null) {
+            profileManager.shutdown();
+        }
+        if (musicStatsManager != null) {
+            musicStatsManager.shutdown();
+        }
         if (musicManager != null) {
             musicManager.stopAll();
+        }
+        if (actionBarManager != null) {
+            actionBarManager.shutdown();
         }
         if (positionTracker != null) {
             positionTracker.unregister();
@@ -215,14 +404,36 @@ public class GahvilaCoreVelocity {
         if (musicCommand != null) {
             musicCommand.unregister();
         }
+        if (dialogMenu != null) {
+            dialogMenu.shutdown();
+        }
+        if (mariaDbManager != null) {
+            mariaDbManager.shutdown();
+        }
     }
 
     public static GahvilaCoreVelocity getInstance() {
         return instance;
     }
 
-    public net.gahvila.gahvilacore.velocity.reconnect.VelocityReconnectManager getReconnectManager() {
+    public MariaDbManager getMariaDbManager() {
+        return mariaDbManager;
+    }
+
+    public VelocityPlayerDataService getPlayerDataService() {
+        return playerDataService;
+    }
+
+    public VelocityReconnectManager getReconnectManager() {
         return reconnectManager;
+    }
+
+    public VelocityPunishmentManager getPunishmentManager() {
+        return punishmentManager;
+    }
+
+    public Path getDataDirectory() {
+        return dataDirectory;
     }
 
     public ProxyServer getServer() {
@@ -235,6 +446,10 @@ public class GahvilaCoreVelocity {
 
     public VelocityMusicManager getMusicManager() {
         return musicManager;
+    }
+
+    public VelocityActionBarManager getActionBarManager() {
+        return actionBarManager;
     }
 
     public VelocityBroadcastListener getBroadcastListener() {
@@ -257,16 +472,52 @@ public class GahvilaCoreVelocity {
         return privateMessageCommand;
     }
 
+    public VelocityPrefixManager getPrefixManager() {
+        return prefixManager;
+    }
+
+    public VelocityPlaytimeManager getPlaytimeManager() {
+        return playtimeManager;
+    }
+
+    public VelocityCurrencyManager getCurrencyManager() {
+        return currencyManager;
+    }
+
+    public GolikotAPI getGolikotAPI() {
+        return currencyManager;
+    }
+
+    public VelocityRankShopManager getRankShopManager() {
+        return rankShopManager;
+    }
+
+    public VelocityRankShopDialogMenu getRankShopDialogMenu() {
+        return rankShopDialogMenu;
+    }
+
+    public VelocityAfkManager getAfkManager() {
+        return afkManager;
+    }
+
     public VelocityProfileManager getProfileManager() {
         return profileManager;
     }
 
-    public net.gahvila.gahvilacore.velocity.server.VelocitySlashServerManager getSlashServerManager() {
+    public VelocityProfileDialogMenu getProfileDialogMenu() {
+        return profileDialogMenu;
+    }
+
+    public VelocitySlashServerManager getSlashServerManager() {
         return slashServerManager;
     }
 
     public VelocityCommandForwarder getCommandForwarder() {
         return commandForwarder;
+    }
+
+    public VelocityCommandWhitelistManager getCommandWhitelistManager() {
+        return commandWhitelistManager;
     }
 
     public VelocityMotdManager getMotdManager() {

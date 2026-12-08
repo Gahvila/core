@@ -14,6 +14,9 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import de.leonhard.storage.Yaml;
+import net.gahvila.gahvilacore.i18n.GahvilaLang;
+import net.gahvila.gahvilacore.i18n.LangKey;
+import net.gahvila.gahvilacore.i18n.Language;
 import net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -24,7 +27,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
+import static net.gahvila.gahvilacore.utils.MiniMessageUtils.toMM;
 
 public class VelocitySlashServerManager {
 
@@ -166,7 +169,10 @@ public class VelocitySlashServerManager {
                             String targetName = StringArgumentType.getString(ctx, "target");
                             RegisteredServer target = server.getServer(targetName).orElse(null);
                             if (target == null) {
-                                ctx.getSource().sendMessage(toMM("<red>Palvelinta '" + targetName + "' ei löytynyt.</red>"));
+                                Language lang = ctx.getSource() instanceof Player p ? GahvilaLang.get(p.getUniqueId()) : Language.DEFAULT;
+                                ctx.getSource().sendMessage(toMM(lang.pick(
+                                        "<red>Palvelinta '" + GahvilaLang.escape(targetName) + "' ei löytynyt.</red>",
+                                        "<red>Server '" + GahvilaLang.escape(targetName) + "' not found.</red>")));
                                 return Command.SINGLE_SUCCESS;
                             }
                             connectPlayer(ctx.getSource(), target, target.getServerInfo().getName());
@@ -178,42 +184,64 @@ public class VelocitySlashServerManager {
 
     public void connectPlayer(CommandSource source, RegisteredServer targetServer, String serverName) {
         if (!(source instanceof Player player)) {
-            source.sendMessage(toMM("<red>Tämä komento toimii vain pelaajille.</red>"));
+            source.sendMessage(GahvilaLang.mm(Language.DEFAULT, LangKey.PLAYERS_ONLY));
             return;
         }
+        Language lang = GahvilaLang.get(player.getUniqueId());
+        String safeServer = GahvilaLang.escape(serverName);
 
         // Permission check
         if (requirePermission) {
             String lower = serverName.toLowerCase(Locale.ROOT);
             if (!player.hasPermission("gahvilacore.server." + lower) && !player.hasPermission("slashserver." + lower)) {
-                player.sendMessage(toMM(msgNoPermission.replace("<server>", serverName)));
+                player.sendMessage(toMM(lang == Language.EN
+                        ? "<red>You do not have permission to join this server.</red>"
+                        : msgNoPermission.replace("<server>", safeServer)));
                 return;
             }
+        }
+
+        // If player is currently held during a server shutdown/restart, redirect cleanly via ReconnectManager
+        // instead of creating a competing connection request (which would trigger DisconnectPlayer on the paused kick).
+        var reconnectManager = plugin.getReconnectManager();
+        if (reconnectManager != null && reconnectManager.isHolding(player.getUniqueId())) {
+            reconnectManager.switchHeldPlayer(player, targetServer);
+            return;
         }
 
         // Check if already on this server
         Optional<ServerConnection> currentServerOpt = player.getCurrentServer();
         if (currentServerOpt.isPresent() && currentServerOpt.get().getServerInfo().getName().equalsIgnoreCase(serverName)) {
-            player.sendMessage(toMM(msgAlreadyConnected.replace("<server>", serverName)));
+            player.sendMessage(toMM(lang == Language.EN
+                    ? "<red>You are already connected to <yellow>" + safeServer + "</yellow>.</red>"
+                    : msgAlreadyConnected.replace("<server>", safeServer)));
             return;
         }
 
-        player.sendMessage(toMM(msgConnecting.replace("<server>", serverName)));
+        player.sendMessage(toMM(lang == Language.EN
+                ? "<gray>Connecting to <yellow>" + safeServer + "</yellow>...</gray>"
+                : msgConnecting.replace("<server>", safeServer)));
 
         player.createConnectionRequest(targetServer).connect().thenAccept(result -> {
             if (!result.isSuccessful()) {
                 switch (result.getStatus()) {
                     case ALREADY_CONNECTED -> {
-                        player.sendMessage(toMM(msgAlreadyConnected.replace("<server>", serverName)));
+                        player.sendMessage(toMM(lang == Language.EN
+                                ? "<red>You are already connected to <yellow>" + safeServer + "</yellow>.</red>"
+                                : msgAlreadyConnected.replace("<server>", safeServer)));
                     }
                     case CONNECTION_IN_PROGRESS -> {
-                        player.sendMessage(toMM(msgConnectionInProgress));
+                        player.sendMessage(toMM(lang == Language.EN
+                                ? "<red>A server connection is already in progress...</red>"
+                                : msgConnectionInProgress));
                     }
                     default -> {
                         if (result.getReasonComponent().isPresent()) {
                             player.sendMessage(result.getReasonComponent().get());
                         } else {
-                            player.sendMessage(toMM(msgConnectionFailed.replace("<server>", serverName)));
+                            player.sendMessage(toMM(lang == Language.EN
+                                    ? "<red>Failed to connect to <yellow>" + safeServer + "</yellow>.</red>"
+                                    : msgConnectionFailed.replace("<server>", safeServer)));
                         }
                     }
                 }
@@ -222,24 +250,31 @@ public class VelocitySlashServerManager {
     }
 
     public void listServers(CommandSource source) {
+        Language lang = source instanceof Player p ? GahvilaLang.get(p.getUniqueId()) : Language.DEFAULT;
         String currentServerName = "";
         if (source instanceof Player player) {
             currentServerName = player.getCurrentServer().map(s -> s.getServerInfo().getName()).orElse("");
             if (!currentServerName.isBlank()) {
-                source.sendMessage(toMM("<gray>Olet tällä hetkellä palvelimella: <gold><b>" + currentServerName + "</b></gold></gray>"));
+                source.sendMessage(toMM(lang.pick(
+                        "<gray>Olet tällä hetkellä palvelimella: <yellow><b>" + GahvilaLang.escape(currentServerName) + "</b></yellow></gray>",
+                        "<gray>You are currently connected to: <yellow><b>" + GahvilaLang.escape(currentServerName) + "</b></yellow></gray>")));
             }
         }
 
-        Component listComp = toMM("<gray>Käytettävissä olevat palvelimet: </gray>");
+        Component listComp = toMM(lang.pick(
+                "<gray>Käytettävissä olevat palvelimet: </gray>",
+                "<gray>Available servers: </gray>"));
         boolean first = true;
         for (RegisteredServer rs : server.getAllServers()) {
             String sName = rs.getServerInfo().getName();
             boolean isCurrent = sName.equalsIgnoreCase(currentServerName);
 
             String color = isCurrent ? "<green>" : "<aqua>";
-            Component pill = toMM(color + "<u>[" + sName + "]</u></color>")
+            Component pill = toMM(color + "<u>[" + GahvilaLang.escape(sName) + "]</u></color>")
                     .clickEvent(ClickEvent.runCommand("/server " + sName))
-                    .hoverEvent(HoverEvent.showText(toMM("<gray>Klikkaa siirtyäksesi palvelimelle <gold>" + sName + "</gold></gray>")));
+                    .hoverEvent(HoverEvent.showText(toMM(lang.pick(
+                            "<gray>Klikkaa siirtyäksesi palvelimelle <yellow>" + GahvilaLang.escape(sName) + "</yellow></gray>",
+                            "<gray>Click to switch to <yellow>" + GahvilaLang.escape(sName) + "</yellow></gray>"))));
 
             if (!first) {
                 listComp = listComp.append(toMM(" "));

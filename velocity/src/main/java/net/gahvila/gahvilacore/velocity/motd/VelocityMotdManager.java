@@ -27,7 +27,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
+import static net.gahvila.gahvilacore.utils.MiniMessageUtils.toMM;
 
 /**
  * High-performance Velocity MOTD & Favicon handler with custom PNG compression

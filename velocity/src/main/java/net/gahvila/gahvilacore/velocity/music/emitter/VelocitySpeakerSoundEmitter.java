@@ -7,15 +7,18 @@ import com.github.retrooper.packetevents.protocol.particle.type.ParticleTypes;
 import com.github.retrooper.packetevents.protocol.sound.Sound;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.util.Vector3f;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntitySoundEffect;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerParticle;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSoundEffect;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
-import net.gahvila.gahvilacore.Music.engine.audio.AudioMath;
-import net.gahvila.gahvilacore.Music.engine.player.AudioListener;
-import net.gahvila.gahvilacore.Music.engine.player.SoundCategory;
-import net.gahvila.gahvilacore.Music.engine.player.emitter.SoundEmitter;
+import net.gahvila.gahvilacore.music.engine.audio.AudioMath;
+import net.gahvila.gahvilacore.music.engine.gmus.SpatialPosition3D;
+import net.gahvila.gahvilacore.music.engine.player.AudioListener;
+import net.gahvila.gahvilacore.music.engine.player.SoundCategory;
+import net.gahvila.gahvilacore.music.engine.player.emitter.SoundEmitter;
 import net.gahvila.gahvilacore.velocity.tracker.PlayerPositionTracker;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.UUID;
@@ -33,7 +36,12 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
     private final ProxyServer server;
     private final PlayerPositionTracker positionTracker;
     private final UUID speakerUuid;
-    private static final double MAX_DISTANCE = 32.0;
+    /** Exact Minecraft OpenAL audible radius for sound packets with {@code volume <= 1.0f}. */
+    public static final double MAX_DISTANCE = 16.0;
+    /** Small hysteresis margin before forcibly detaching a listener who stepped past {@link #MAX_DISTANCE}. */
+    public static final double EXIT_DISTANCE = 16.5;
+    /** Lyrics hide slightly before audio hits complete OpenAL silence so lyrics never appear without sound. */
+    public static final double LYRIC_DISTANCE = 15.0;
 
     private final Map<UUID, Long> lastParticleTimes = new ConcurrentHashMap<>();
 
@@ -41,6 +49,62 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
         this.server = server;
         this.positionTracker = positionTracker;
         this.speakerUuid = speakerUuid;
+    }
+
+    public UUID getSpeakerUuid() {
+        return speakerUuid;
+    }
+
+    /**
+     * Checks whether a listener player is within audible speaker range ({@value #MAX_DISTANCE} blocks,
+     * same backend server and same world/dimension) and has speaker hearing enabled.
+     */
+    public boolean isListenerInRange(UUID listenerUuid) {
+        return isListenerWithin(listenerUuid, MAX_DISTANCE);
+    }
+
+    /**
+     * Hysteresis-padded range check used to keep an already-attached listener from flickering
+     * right on the 16-block boundary.
+     */
+    public boolean isListenerWithinExitRange(UUID listenerUuid) {
+        return isListenerWithin(listenerUuid, EXIT_DISTANCE);
+    }
+
+    /**
+     * Strict lyric range check ({@value #LYRIC_DISTANCE} blocks) so lyrics never appear when
+     * OpenAL has already faded the speaker audio out.
+     */
+    public boolean isListenerInLyricRange(UUID listenerUuid) {
+        return isListenerWithin(listenerUuid, LYRIC_DISTANCE);
+    }
+
+    private boolean isListenerWithin(UUID listenerUuid, double maxDist) {
+        if (listenerUuid == null) return false;
+        if (listenerUuid.equals(speakerUuid)) return true;
+
+        var pm = net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance() != null
+                ? net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance().getProfileManager()
+                : null;
+        if (pm != null && !pm.isSpeakerEnabled(listenerUuid)) {
+            return false;
+        }
+
+        PlayerPositionTracker.TrackedPosition speakerPos = positionTracker.getPosition(speakerUuid);
+        PlayerPositionTracker.TrackedPosition listenerPos = positionTracker.getPosition(listenerUuid);
+        if (speakerPos == null || !speakerPos.ready() || listenerPos == null || !listenerPos.ready()) {
+            return false;
+        }
+        if (!speakerPos.serverName().equalsIgnoreCase(listenerPos.serverName())) {
+            return false;
+        }
+        if (!positionTracker.isSameWorld(speakerUuid, listenerUuid)) {
+            return false;
+        }
+        double dx = listenerPos.x() - speakerPos.x();
+        double dy = listenerPos.y() - speakerPos.y();
+        double dz = listenerPos.z() - speakerPos.z();
+        return (dx * dx + dy * dy + dz * dz) <= (maxDist * maxDist);
     }
 
     @Override
@@ -51,6 +115,19 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
             float volume,
             float pitch,
             float panning
+    ) {
+        playSound(listener, sound, category, volume, pitch, panning, null);
+    }
+
+    @Override
+    public void playSound(
+            AudioListener listener,
+            String sound,
+            SoundCategory category,
+            float volume,
+            float pitch,
+            float panning,
+            @Nullable Long explicitSeed
     ) {
         if (listener == null) return;
         Player listenerPlayer = server.getPlayer(listener.uuid()).orElse(null);
@@ -118,18 +195,36 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
             return;
         }
 
-        // If the listener is the speaker player: stereo offset relative to their own head
+        // If the listener is the speaker player: bind centered notes to their entity,
+        // and use extrapolated stereo offset relative to their own head for panned notes.
         if (listener.uuid().equals(speakerUuid)) {
             spawnNoteParticle(listenerPlayer, speakerPos);
-            AudioMath.StereoOffset offset = AudioMath.computeStereoOffset(speakerPos.yaw(), panning);
-            Vector3d soundPos = new Vector3d(speakerPos.x() + offset.x(), speakerPos.y() + 1.62 + offset.y(), speakerPos.z() + offset.z());
-            sendPacket(listenerPlayer, sound, category, soundPos, volume, pitch);
+            if (AudioMath.isCentered(panning)) {
+                Integer entityId = positionTracker.getEntityId(speakerUuid);
+                if (entityId != null) {
+                    sendEntityPacket(listenerPlayer, sound, category, entityId, volume, pitch, explicitSeed);
+                    return;
+                }
+            }
+            PlayerPositionTracker.TrackedPosition selfPos = isHeldInReconnect
+                    ? speakerPos
+                    : positionTracker.getExtrapolatedPosition(speakerUuid, listenerPlayer.getPing());
+            if (selfPos == null) {
+                selfPos = speakerPos;
+            }
+            AudioMath.StereoOffset offset = AudioMath.computeStereoOffset(selfPos.yaw(), panning);
+            double eyeHeight = positionTracker.getEyeHeight(speakerUuid);
+            Vector3d soundPos = new Vector3d(selfPos.x() + offset.x(), selfPos.y() + eyeHeight + offset.y(), selfPos.z() + offset.z());
+            sendPacket(listenerPlayer, sound, category, soundPos, volume, pitch, explicitSeed);
             return;
         }
 
-        // Other listeners: must be ready and on the same backend server
+        // Other listeners: must be ready, on the same backend server, and in the same world/dimension
         PlayerPositionTracker.TrackedPosition listenerPos = positionTracker.getPosition(listener.uuid());
-        if (listenerPos == null || !listenerPos.ready() || !speakerPos.serverName().equalsIgnoreCase(listenerPos.serverName())) {
+        if (listenerPos == null
+                || !listenerPos.ready()
+                || !speakerPos.serverName().equalsIgnoreCase(listenerPos.serverName())
+                || !positionTracker.isSameWorld(speakerUuid, listener.uuid())) {
             return;
         }
 
@@ -142,15 +237,106 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
             return;
         }
 
-        // Spawn note particles for nearby listeners on the same server
+        // Spawn note particles for nearby listeners on the same server & world
         spawnNoteParticle(listenerPlayer, speakerPos);
 
+        // Clamp <= 1.0f so Minecraft's OpenAL attenuation radius stays strictly 16.0 blocks,
+        // letting OpenAL perform natural smooth 3D rolloff without harsh double-attenuation.
         double dist = Math.sqrt(distSq);
-        float effectiveVol = (float) Math.max(0.0, volume * (1.0 - (dist / MAX_DISTANCE)));
+        float effectiveVol = (float) Math.min(1.0, Math.max(0.0, volume * (1.0 - 0.25 * (dist / MAX_DISTANCE))));
         if (effectiveVol <= 0.01f) return;
 
-        Vector3d soundPos = new Vector3d(speakerPos.x(), speakerPos.y() + 1.62, speakerPos.z());
-        sendPacket(listenerPlayer, sound, category, soundPos, effectiveVol, pitch);
+        double speakerEyeHeight = positionTracker.getEyeHeight(speakerUuid);
+        Vector3d soundPos = new Vector3d(speakerPos.x(), speakerPos.y() + speakerEyeHeight, speakerPos.z());
+        sendPacket(listenerPlayer, sound, category, soundPos, effectiveVol, pitch, explicitSeed);
+    }
+
+    @Override
+    public void playSound3D(
+            AudioListener listener,
+            String sound,
+            SoundCategory category,
+            float volume,
+            float pitch,
+            @Nullable SpatialPosition3D pos3D,
+            float referenceYawDeg,
+            @Nullable Long explicitSeed
+    ) {
+        if (listener == null) return;
+        if (pos3D == null || !listener.uuid().equals(speakerUuid)) {
+            float panning = pos3D != null ? pos3D.toLegacyNbsPanning() : 100.0f;
+            playSound(listener, sound, category, volume, pitch, panning, explicitSeed);
+            return;
+        }
+
+        Player listenerPlayer = server.getPlayer(listener.uuid()).orElse(null);
+        if (listenerPlayer == null || !listenerPlayer.isActive()) return;
+
+        try {
+            if (PacketEvents.getAPI().getPlayerManager().getConnectionState(listenerPlayer) != ConnectionState.PLAY) {
+                return;
+            }
+        } catch (Exception ignored) {
+            return;
+        }
+
+        boolean isHeldInReconnect = net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance() != null
+                && net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance().getReconnectManager() != null
+                && net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance().getReconnectManager().isHolding(listenerPlayer.getUniqueId());
+
+        if (!positionTracker.isReady(listenerPlayer.getUniqueId()) && !isHeldInReconnect) {
+            return;
+        }
+        if (listenerPlayer.getCurrentServer().isEmpty() && !isHeldInReconnect) {
+            return;
+        }
+
+        PlayerPositionTracker.TrackedPosition speakerPos = positionTracker.getPosition(speakerUuid);
+        if (speakerPos == null && isHeldInReconnect) {
+            speakerPos = positionTracker.getRawPosition(speakerUuid);
+        }
+        if (speakerPos == null || (!speakerPos.ready() && !isHeldInReconnect)) {
+            return;
+        }
+
+        spawnNoteParticle(listenerPlayer, speakerPos);
+        if (pos3D.distance() < SpatialPosition3D.CENTER_DISTANCE_EPSILON) {
+            Integer entityId = positionTracker.getEntityId(speakerUuid);
+            if (entityId != null) {
+                sendEntityPacket(listenerPlayer, sound, category, entityId, volume, pitch, explicitSeed);
+                return;
+            }
+        }
+        PlayerPositionTracker.TrackedPosition selfPos = isHeldInReconnect
+                ? speakerPos
+                : positionTracker.getExtrapolatedPosition(speakerUuid, listenerPlayer.getPing());
+        if (selfPos == null) {
+            selfPos = speakerPos;
+        }
+        float yawToUse = pos3D.worldLocked() ? referenceYawDeg : selfPos.yaw();
+        AudioMath.StereoOffset offset = AudioMath.compute3DOffset(
+                yawToUse,
+                pos3D.azimuthDeg(),
+                pos3D.elevationDeg(),
+                pos3D.distance()
+        );
+        double eyeHeight = positionTracker.getEyeHeight(speakerUuid);
+        Vector3d soundPos = new Vector3d(
+                selfPos.x() + offset.x(),
+                selfPos.y() + eyeHeight + offset.y(),
+                selfPos.z() + offset.z()
+        );
+        sendPacket(listenerPlayer, sound, category, soundPos, volume, pitch, explicitSeed);
+    }
+
+    @Override
+    public @Nullable Float getListenerYaw(AudioListener listener) {
+        if (listener == null || !listener.uuid().equals(speakerUuid)) return null;
+        PlayerPositionTracker.TrackedPosition pos = positionTracker.getPosition(speakerUuid);
+        if (pos == null) {
+            pos = positionTracker.getRawPosition(speakerUuid);
+        }
+        return pos != null ? pos.yaw() : null;
     }
 
     private void spawnNoteParticle(Player listenerPlayer, PlayerPositionTracker.TrackedPosition speakerPos) {
@@ -192,7 +378,7 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
         }
     }
 
-    private void sendPacket(Player player, String sound, SoundCategory category, Vector3d soundPos, float volume, float pitch) {
+    private void sendEntityPacket(Player player, String sound, SoundCategory category, int entityId, float volume, float pitch, @Nullable Long explicitSeed) {
         if (sound == null || sound.isBlank() || !player.isActive()) return;
         boolean isHeldInReconnect = net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance() != null
                 && net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance().getReconnectManager() != null
@@ -202,6 +388,32 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
         Sound peSound = VelocityPacketSoundEmitter.getCachedSound(sound);
         if (peSound == null) return;
         com.github.retrooper.packetevents.protocol.sound.SoundCategory peCategory = VelocityPacketSoundEmitter.convertCategory(category);
+        long seed = explicitSeed != null ? explicitSeed : ThreadLocalRandom.current().nextLong();
+
+        WrapperPlayServerEntitySoundEffect packet = new WrapperPlayServerEntitySoundEffect(
+                peSound,
+                peCategory,
+                entityId,
+                volume,
+                pitch,
+                seed
+        );
+        try {
+            PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet);
+        } catch (Exception ignored) {}
+    }
+
+    private void sendPacket(Player player, String sound, SoundCategory category, Vector3d soundPos, float volume, float pitch, @Nullable Long explicitSeed) {
+        if (sound == null || sound.isBlank() || !player.isActive()) return;
+        boolean isHeldInReconnect = net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance() != null
+                && net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance().getReconnectManager() != null
+                && net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance().getReconnectManager().isHolding(player.getUniqueId());
+        if (player.getCurrentServer().isEmpty() && !isHeldInReconnect) return;
+
+        Sound peSound = VelocityPacketSoundEmitter.getCachedSound(sound);
+        if (peSound == null) return;
+        com.github.retrooper.packetevents.protocol.sound.SoundCategory peCategory = VelocityPacketSoundEmitter.convertCategory(category);
+        long seed = explicitSeed != null ? explicitSeed : ThreadLocalRandom.current().nextLong();
 
         WrapperPlayServerSoundEffect packet = new WrapperPlayServerSoundEffect(
                 peSound,
@@ -209,7 +421,7 @@ public class VelocitySpeakerSoundEmitter extends SoundEmitter {
                 soundPos,
                 volume,
                 pitch,
-                ThreadLocalRandom.current().nextLong()
+                seed
         );
         try {
             PacketEvents.getAPI().getPlayerManager().sendPacket(player, packet);

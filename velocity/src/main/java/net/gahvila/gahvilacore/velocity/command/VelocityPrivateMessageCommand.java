@@ -11,8 +11,12 @@ import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import de.leonhard.storage.Yaml;
-import net.gahvila.gahvilacore.Utils.ChatLinkUtils;
+import net.gahvila.gahvilacore.utils.ChatLinkUtils;
+import net.gahvila.gahvilacore.i18n.GahvilaLang;
+import net.gahvila.gahvilacore.i18n.Language;
 import net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity;
+import net.gahvila.gahvilacore.velocity.punish.PunishmentMessages;
+import net.gahvila.gahvilacore.velocity.punish.VelocityPunishmentManager;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
 import java.nio.file.Path;
@@ -21,7 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
+import static net.gahvila.gahvilacore.utils.MiniMessageUtils.toMM;
 
 public class VelocityPrivateMessageCommand {
 
@@ -96,7 +100,7 @@ public class VelocityPrivateMessageCommand {
     private LiteralCommandNode<CommandSource> createMsgNode() {
         return LiteralArgumentBuilder.<CommandSource>literal("msg")
                 .executes(ctx -> {
-                    ctx.getSource().sendMessage(toMM(usageMsg));
+                    ctx.getSource().sendMessage(toMM(localizeMsg(ctx.getSource(), usageMsg, "<red>Usage: /msg <player> <message></red>")));
                     return Command.SINGLE_SUCCESS;
                 })
                 .then(RequiredArgumentBuilder.<CommandSource, String>argument("target", StringArgumentType.word())
@@ -111,7 +115,7 @@ public class VelocityPrivateMessageCommand {
                             return builder.buildFuture();
                         })
                         .executes(ctx -> {
-                            ctx.getSource().sendMessage(toMM(usageMsg));
+                            ctx.getSource().sendMessage(toMM(localizeMsg(ctx.getSource(), usageMsg, "<red>Usage: /msg <player> <message></red>")));
                             return Command.SINGLE_SUCCESS;
                         })
                         .then(RequiredArgumentBuilder.<CommandSource, String>argument("message", StringArgumentType.greedyString())
@@ -119,17 +123,20 @@ public class VelocityPrivateMessageCommand {
                                     if (!enabled) return Command.SINGLE_SUCCESS;
 
                                     CommandSource sender = ctx.getSource();
+                                    if (isSenderMuted(sender)) {
+                                        return Command.SINGLE_SUCCESS;
+                                    }
                                     String targetName = StringArgumentType.getString(ctx, "target");
                                     String rawMessage = StringArgumentType.getString(ctx, "message");
 
                                     Player target = server.getPlayer(targetName).orElse(null);
                                     if (target == null) {
-                                        sender.sendMessage(toMM(playerNotFound));
+                                        sender.sendMessage(toMM(localizeMsg(sender, playerNotFound, "<red>Player not found or offline.</red>")));
                                         return Command.SINGLE_SUCCESS;
                                     }
 
                                     if (sender instanceof Player p && p.equals(target)) {
-                                        sender.sendMessage(toMM(cannotMessageSelf));
+                                        sender.sendMessage(toMM(localizeMsg(sender, cannotMessageSelf, "<red>You cannot send a message to yourself.</red>")));
                                         return Command.SINGLE_SUCCESS;
                                     }
 
@@ -144,7 +151,7 @@ public class VelocityPrivateMessageCommand {
     private LiteralCommandNode<CommandSource> createReplyNode() {
         return LiteralArgumentBuilder.<CommandSource>literal("r")
                 .executes(ctx -> {
-                    ctx.getSource().sendMessage(toMM(usageReply));
+                    ctx.getSource().sendMessage(toMM(localizeMsg(ctx.getSource(), usageReply, "<red>Usage: /r <message></red>")));
                     return Command.SINGLE_SUCCESS;
                 })
                 .then(RequiredArgumentBuilder.<CommandSource, String>argument("message", StringArgumentType.greedyString())
@@ -152,12 +159,15 @@ public class VelocityPrivateMessageCommand {
                             if (!enabled) return Command.SINGLE_SUCCESS;
 
                             CommandSource sender = ctx.getSource();
+                            if (isSenderMuted(sender)) {
+                                return Command.SINGLE_SUCCESS;
+                            }
                             UUID senderUuid = (sender instanceof Player p) ? p.getUniqueId() : CONSOLE_UUID;
                             String rawMessage = StringArgumentType.getString(ctx, "message");
 
                             UUID targetUuid = lastMessaged.get(senderUuid);
                             if (targetUuid == null) {
-                                sender.sendMessage(toMM(noReplyTarget));
+                                sender.sendMessage(toMM(localizeMsg(sender, noReplyTarget, "<red>You have no one to reply to.</red>")));
                                 return Command.SINGLE_SUCCESS;
                             }
 
@@ -166,7 +176,7 @@ public class VelocityPrivateMessageCommand {
                             } else {
                                 Player target = server.getPlayer(targetUuid).orElse(null);
                                 if (target == null) {
-                                    sender.sendMessage(toMM(playerNotFound));
+                                    sender.sendMessage(toMM(localizeMsg(sender, playerNotFound, "<red>Player not found or offline.</red>")));
                                     return Command.SINGLE_SUCCESS;
                                 }
                                 sendMessage(sender, target, rawMessage);
@@ -177,16 +187,48 @@ public class VelocityPrivateMessageCommand {
                 .build();
     }
 
+    private boolean isSenderMuted(CommandSource sender) {
+        if (!(sender instanceof Player p)) {
+            return false;
+        }
+        VelocityPunishmentManager pm = plugin.getPunishmentManager();
+        if (pm != null && pm.isActiveEnforcement()) {
+            var mute = pm.getActiveMute(p);
+            if (mute != null) {
+                p.sendMessage(PunishmentMessages.muteLayout(mute));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String localizeMsg(CommandSource source, String fiConfigured, String enFallback) {
+        if (source instanceof Player p && GahvilaLang.isEnglish(p.getUniqueId())) {
+            return enFallback;
+        }
+        return fiConfigured;
+    }
+
     private void sendMessage(CommandSource sender, Player target, String rawMessage) {
-        String senderName = (sender instanceof Player p) ? p.getUsername() : "Konsoli";
+        Language senderLang = sender instanceof Player p ? GahvilaLang.get(p.getUniqueId()) : Language.DEFAULT;
+        Language targetLang = GahvilaLang.get(target.getUniqueId());
+
+        String senderName = (sender instanceof Player p) ? p.getUsername() : targetLang.pick("Konsoli", "Console");
         UUID senderUuid = (sender instanceof Player p) ? p.getUniqueId() : CONSOLE_UUID;
         String safeMsg = MiniMessage.miniMessage().escapeTags(rawMessage);
         safeMsg = ChatLinkUtils.formatLinks(safeMsg);
 
-        String toSenderText = formatSender
+        String senderFmt = senderLang == Language.EN
+                ? formatSender.replace(">minä<", ">me<")
+                : formatSender;
+        String receiverFmt = targetLang == Language.EN
+                ? formatReceiver.replace(">minä<", ">me<")
+                : formatReceiver;
+
+        String toSenderText = senderFmt
                 .replace("<receiver>", target.getUsername())
                 .replace("<message>", safeMsg);
-        String toReceiverText = formatReceiver
+        String toReceiverText = receiverFmt
                 .replace("<sender>", senderName)
                 .replace("<message>", safeMsg);
 
@@ -198,13 +240,17 @@ public class VelocityPrivateMessageCommand {
     }
 
     private void sendToConsole(CommandSource sender, String rawMessage) {
+        Language senderLang = sender instanceof Player p ? GahvilaLang.get(p.getUniqueId()) : Language.DEFAULT;
         String senderName = (sender instanceof Player p) ? p.getUsername() : "Konsoli";
         UUID senderUuid = (sender instanceof Player p) ? p.getUniqueId() : CONSOLE_UUID;
         String safeMsg = MiniMessage.miniMessage().escapeTags(rawMessage);
         safeMsg = ChatLinkUtils.formatLinks(safeMsg);
 
-        String toSenderText = formatSender
-                .replace("<receiver>", "Konsoli")
+        String senderFmt = senderLang == Language.EN
+                ? formatSender.replace(">minä<", ">me<")
+                : formatSender;
+        String toSenderText = senderFmt
+                .replace("<receiver>", senderLang.pick("Konsoli", "Console"))
                 .replace("<message>", safeMsg);
         String toReceiverText = formatReceiver
                 .replace("<sender>", senderName)

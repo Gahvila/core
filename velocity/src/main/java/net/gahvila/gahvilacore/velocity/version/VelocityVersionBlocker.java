@@ -13,7 +13,7 @@ import org.slf4j.Logger;
 import java.nio.file.Path;
 import java.util.*;
 
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
+import static net.gahvila.gahvilacore.utils.MiniMessageUtils.toMM;
 
 public class VelocityVersionBlocker {
 

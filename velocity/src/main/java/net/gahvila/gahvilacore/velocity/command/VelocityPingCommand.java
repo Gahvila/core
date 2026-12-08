@@ -10,10 +10,12 @@ import com.velocitypowered.api.command.CommandManager;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import net.gahvila.gahvilacore.i18n.GahvilaLang;
+import net.gahvila.gahvilacore.i18n.Language;
 
 import java.util.Locale;
 
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
+import static net.gahvila.gahvilacore.utils.MiniMessageUtils.toMM;
 
 public class VelocityPingCommand {
 
@@ -51,11 +53,14 @@ public class VelocityPingCommand {
                         .executes(ctx -> {
                             String targetName = StringArgumentType.getString(ctx, "target");
                             Player target = server.getPlayer(targetName).orElse(null);
+                            Language lang = ctx.getSource() instanceof Player p ? GahvilaLang.get(p.getUniqueId()) : Language.DEFAULT;
                             if (target == null) {
-                                ctx.getSource().sendMessage(toMM("<gray>[<red><bold>!</bold></red>]</gray> <red>Pelaajaa '" + targetName + "' ei löytynyt.</red>"));
+                                ctx.getSource().sendMessage(toMM(lang.pick(
+                                        "<gray>[<red><bold>!</bold></red>]</gray> <red>Pelaajaa '" + GahvilaLang.escape(targetName) + "' ei löytynyt.</red>",
+                                        "<gray>[<red><bold>!</bold></red>]</gray> <red>Player '" + GahvilaLang.escape(targetName) + "' not found.</red>")));
                                 return Command.SINGLE_SUCCESS;
                             }
-                            sendTargetPing(ctx.getSource(), target);
+                            sendTargetPing(ctx.getSource(), target, lang);
                             return Command.SINGLE_SUCCESS;
                         })
                 )
@@ -63,20 +68,30 @@ public class VelocityPingCommand {
     }
 
     private void sendSelfPing(Player player) {
+        Language lang = GahvilaLang.get(player.getUniqueId());
         long ping = player.getPing();
         if (ping == -1) {
-            player.sendMessage(toMM("<gray>[<red><bold>!</bold></red>]</gray> <white>Viiveettäsi ei olla vielä laskettu, odota hetki.</white>"));
+            player.sendMessage(toMM(lang.pick(
+                    "<gray>[<red><bold>!</bold></red>]</gray> <white>Viiveettäsi ei olla vielä laskettu, odota hetki.</white>",
+                    "<gray>[<red><bold>!</bold></red>]</gray> <white>Your ping has not been measured yet, please wait a moment.</white>")));
         } else {
-            player.sendMessage(toMM("<gray>[<green><bold>!</bold></green>]</gray> <white>Viiveesi palvelimelle: <yellow>" + ping + "</yellow> <yellow>millisekuntia</yellow></white>"));
+            player.sendMessage(toMM(lang.pick(
+                    "<gray>[<green><bold>!</bold></green>]</gray> <white>Viiveesi palvelimelle: <yellow>" + ping + "</yellow> <yellow>millisekuntia</yellow></white>",
+                    "<gray>[<green><bold>!</bold></green>]</gray> <white>Your latency to the server: <yellow>" + ping + "</yellow> <yellow>ms</yellow></white>")));
         }
     }
 
-    private void sendTargetPing(CommandSource sender, Player target) {
+    private void sendTargetPing(CommandSource sender, Player target, Language lang) {
         long ping = target.getPing();
+        String safeTarget = GahvilaLang.escape(target.getUsername());
         if (ping == -1) {
-            sender.sendMessage(toMM("<gray>[<red><bold>!</bold></red>]</gray> <white>Pelaajan <yellow>" + target.getUsername() + "</yellow> viivettä ei olla vielä laskettu, odota hetki.</white>"));
+            sender.sendMessage(toMM(lang.pick(
+                    "<gray>[<red><bold>!</bold></red>]</gray> <white>Pelaajan <yellow>" + safeTarget + "</yellow> viivettä ei olla vielä laskettu, odota hetki.</white>",
+                    "<gray>[<red><bold>!</bold></red>]</gray> <white><yellow>" + safeTarget + "</yellow>'s ping has not been measured yet, please wait a moment.</white>")));
         } else {
-            sender.sendMessage(toMM("<gray>[<green><bold>!</bold></green>]</gray> <white>Pelaajan <yellow>" + target.getUsername() + "</yellow> viive palvelimelle: <yellow>" + ping + "</yellow> <yellow>millisekuntia</yellow></white>"));
+            sender.sendMessage(toMM(lang.pick(
+                    "<gray>[<green><bold>!</bold></green>]</gray> <white>Pelaajan <yellow>" + safeTarget + "</yellow> viive palvelimelle: <yellow>" + ping + "</yellow> <yellow>millisekuntia</yellow></white>",
+                    "<gray>[<green><bold>!</bold></green>]</gray> <white><yellow>" + safeTarget + "</yellow>'s latency to the server: <yellow>" + ping + "</yellow> <yellow>ms</yellow></white>")));
         }
     }
 }

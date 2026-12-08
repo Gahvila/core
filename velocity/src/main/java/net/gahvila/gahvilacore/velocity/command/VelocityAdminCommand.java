@@ -9,7 +9,7 @@ import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.proxy.ProxyServer;
 import net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity;
 
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
+import static net.gahvila.gahvilacore.utils.MiniMessageUtils.toMM;
 
 public class VelocityAdminCommand {
 
@@ -59,7 +59,26 @@ public class VelocityAdminCommand {
                             if (plugin.getReconnectManager() != null) {
                                 plugin.getReconnectManager().loadConfig();
                             }
+                            if (plugin.getPunishmentManager() != null) {
+                                plugin.getPunishmentManager().reload();
+                            }
+                            if (plugin.getChatManager() != null) {
+                                plugin.getChatManager().reload();
+                            }
+                            if (plugin.getAfkManager() != null) {
+                                plugin.getAfkManager().reload();
+                            }
+                            if (plugin.getCommandWhitelistManager() != null) {
+                                plugin.getCommandWhitelistManager().reload();
+                            }
+                            if (plugin.getCurrencyManager() != null) {
+                                plugin.getCurrencyManager().reload();
+                            }
+                            if (plugin.getRankShopManager() != null) {
+                                plugin.getRankShopManager().reload();
+                            }
                             if (plugin.getMusicManager() != null) {
+                                plugin.getMusicManager().reloadConfig();
                                 plugin.getMusicManager().loadSongs(time -> {
                                     ctx.getSource().sendMessage(toMM("<green>Asetukset ja musiikit ladattu onnistuneesti (" + time + " ms)."));
                                 });

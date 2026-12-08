@@ -1,0 +1,120 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PANEL",
+    "meta": {
+        "version": "PLCN_v3",
+        "update_url": null
+    },
+    "exported_at": "2026-12-03T15:30:00+00:00",
+    "name": "GahvilaCore Minestom (26.3)",
+    "author": "jokni@gahvila.net",
+    "uuid": "9c3e8a14-7b2d-4f6a-8e15-2d9f4b6c1a03",
+    "description": "Standalone Minestom 26.3 server host powered by GahvilaCore-Minestom and GahvilaPlugin JARs in plugins/.",
+    "tags": [
+        "minecraft",
+        "minestom"
+    ],
+    "features": [
+        "java_version",
+        "pid_limit"
+    ],
+    "docker_images": {
+        "Java 25": "ghcr.io/pelican-eggs/yolks:java_25"
+    },
+    "file_denylist": [],
+    "startup_commands": {
+        "Default": "java -Xms128M -XX:MaxRAMPercentage=95.0 --enable-native-access=ALL-UNNAMED {{JVM_FLAGS}} -jar {{SERVER_JARFILE}}"
+    },
+    "config": {
+        "files": "{\n    \"server.json\": {\n        \"parser\": \"json\",\n        \"find\": {\n            \"host\": \"0.0.0.0\",\n            \"port\": \"{{server.allocations.default.port}}\"\n        }\n    }\n}",
+        "startup": "{\n    \"done\": \"Done (\"\n}",
+        "logs": "{}",
+        "stop": "stop"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# GahvilaCore Minestom (26.3) Installation Script\n#\n# Server Files: /mnt/server\n\nset -euo pipefail\n\nmkdir -p /mnt/server/plugins /mnt/server/config/gahvilacore /mnt/server/config/luckperms\ncd /mnt/server\n\nJAR_NAME=\"${SERVER_JARFILE:-GahvilaCore-MinestomServer.jar}\"\n\nif [[ -n \"${DOWNLOAD_URL:-}\" ]]; then\n    echo \"Downloading ${JAR_NAME} from ${DOWNLOAD_URL}...\"\n    curl -fsSL -o \"${JAR_NAME}\" \"${DOWNLOAD_URL}\"\n    echo \"Downloaded ${JAR_NAME} successfully.\"\nelse\n    echo \"No DOWNLOAD_URL specified. Upload GahvilaCore-MinestomServer.jar as ${JAR_NAME} into the server root (and plugins into plugins/).\"\nfi\n\nif [[ ! -f /mnt/server/server.json ]]; then\n    echo \"Creating default server.json...\"\n    SERVER_NAME_VAL=\"${SERVER_NAME:-minestom}\"\n    PROXY_VAL=\"${PROXY_MODE:-VELOCITY}\"\n    SECRET_VAL=\"${VELOCITY_SECRET:-}\"\n    PORT_VAL=\"${SERVER_PORT:-25565}\"\n\n    cat <<EOF > /mnt/server/server.json\n{\n  \"serverName\": \"${SERVER_NAME_VAL}\",\n  \"host\": \"0.0.0.0\",\n  \"port\": ${PORT_VAL},\n  \"proxyMode\": \"${PROXY_VAL}\",\n  \"velocitySecret\": \"${SECRET_VAL}\",\n  \"onlineMode\": false,\n  \"chunkViewDistance\": 12,\n  \"entityViewDistance\": 12,\n  \"pluginsFolder\": \"plugins\",\n  \"configFolder\": \"config\",\n  \"gahvilaCoreFolder\": \"config/gahvilacore\",\n  \"enableLuckPerms\": true,\n  \"luckPermsFolder\": \"config/luckperms\",\n  \"whitelistFile\": \"whitelist.json\",\n  \"fallbackVoidWorld\": true,\n  \"admins\": []\n}\nEOF\nfi\n\necho \"GahvilaCore Minestom installation complete.\"",
+            "container": "ghcr.io/pelican-eggs/installers:debian",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "sort": 1,
+            "name": "Server Jar File",
+            "description": "The name of the GahvilaCore-MinestomServer shadow jar to execute.",
+            "env_variable": "SERVER_JARFILE",
+            "default_value": "GahvilaCore-MinestomServer.jar",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "regex:/^([\\w\\d._-]+)(\\.jar)$/"
+            ]
+        },
+        {
+            "sort": 2,
+            "name": "Server Name",
+            "description": "Logical server name seeded into server.json on install (matches Velocity/LuckPerms server name).",
+            "env_variable": "SERVER_NAME",
+            "default_value": "minestom",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string"
+            ]
+        },
+        {
+            "sort": 3,
+            "name": "Extra JVM Flags",
+            "description": "Optional additional JVM flags passed before -jar (e.g. -XX:+UseZGC).",
+            "env_variable": "JVM_FLAGS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string"
+            ]
+        },
+        {
+            "sort": 4,
+            "name": "Proxy Mode",
+            "description": "Initial proxy forwarding mode seeded into server.json on install (VELOCITY, BUNGEECORD, or NONE).",
+            "env_variable": "PROXY_MODE",
+            "default_value": "VELOCITY",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:VELOCITY,BUNGEECORD,NONE"
+            ]
+        },
+        {
+            "sort": 5,
+            "name": "Velocity Forwarding Secret",
+            "description": "Initial Velocity modern forwarding secret seeded into server.json on install.",
+            "env_variable": "VELOCITY_SECRET",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string"
+            ]
+        },
+        {
+            "sort": 6,
+            "name": "Jar Download URL",
+            "description": "Optional direct URL to download GahvilaCore-MinestomServer.jar automatically during install/reinstall.",
+            "env_variable": "DOWNLOAD_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "url"
+            ]
+        }
+    ]
+}

@@ -8,7 +8,8 @@ dependencies {
     implementation(project(":common"))
 
     compileOnly("com.github.retrooper:packetevents-velocity:2.14.0")
-    compileOnly("org.libertybans:bans-api:1.2.0-M1")
+    compileOnly("net.luckperms:api:5.4")
+    compileOnly("com.github.NEZNAMY:TAB-API:5.5.0")
     implementation("com.github.simplix-softworks:simplixstorage:3.2.7")
 }
 

@@ -23,9 +23,6 @@ dependencies {
     }
 
     implementation("com.github.simplix-softworks:simplixstorage:3.2.7")
-    implementation("com.zaxxer:HikariCP:6.3.0") {
-        exclude(group = "org.slf4j")
-    }
 }
 
 java {

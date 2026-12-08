@@ -1,75 +1,78 @@
 package net.gahvila.gahvilacore;
 
-import net.gahvila.gahvilacore.AFK.AfkCommand;
-import net.gahvila.gahvilacore.AFK.AfkEvents;
-import net.gahvila.gahvilacore.AFK.AfkManager;
+import net.gahvila.gahvilacore.config.ConfigManager;
+import net.gahvila.gahvilacore.actionbar.PaperActionBarManager;
+import net.gahvila.gahvilacore.chat.PaperChatSuppressor;
 import net.gahvila.gahvilacore.command.PaperCommandForwarder;
-import net.gahvila.gahvilacore.Core.CoreCommand;
-import net.gahvila.gahvilacore.Essentials.Commands.*;
-import net.gahvila.gahvilacore.Music.MusicBlocks.MusicBlockCommand;
-import net.gahvila.gahvilacore.Music.MusicBlocks.MusicBlockManager;
-import net.gahvila.gahvilacore.Music.MusicManager;
-import net.gahvila.gahvilacore.Music.PlayerMusicBlocks.PlayerMusicBlockCommand;
-import net.gahvila.gahvilacore.Music.PlayerMusicBlocks.PlayerMusicBlockDialogMenu;
-import net.gahvila.gahvilacore.Music.PlayerMusicBlocks.PlayerMusicBlockManager;
-import net.gahvila.gahvilacore.Placeholder.Placeholders;
-import net.gahvila.gahvilacore.Profiles.Playtime.PlaytimeCommand;
-import net.gahvila.gahvilacore.Profiles.Playtime.PlaytimeListener;
-import net.gahvila.gahvilacore.Profiles.Playtime.PlaytimeManager;
-import net.gahvila.gahvilacore.Profiles.Particles.Backend.ParticleListener;
-import net.gahvila.gahvilacore.Profiles.Particles.Backend.ParticleManager;
-import net.gahvila.gahvilacore.Profiles.Particles.Frontend.DialogMenu.ParticleMainDialog;
-import net.gahvila.gahvilacore.Profiles.Particles.Frontend.DialogMenu.ParticleTypeDialog;
-import net.gahvila.gahvilacore.Profiles.Particles.Frontend.ParticleCommand;
-import net.gahvila.gahvilacore.Profiles.Profile.DialogMenu.ProfileCosmeticsDialog;
-import net.gahvila.gahvilacore.Profiles.Profile.DialogMenu.ProfileDataDialog;
-import net.gahvila.gahvilacore.Profiles.Profile.DialogMenu.ProfileMainDialog;
-import net.gahvila.gahvilacore.Profiles.Profile.DialogMenu.ProfileSettingsDialog;
-import net.gahvila.gahvilacore.Profiles.Profile.PaperProfileListener;
-import net.gahvila.gahvilacore.Profiles.Profile.ProfileCommand;
-import net.gahvila.gahvilacore.Profiles.Profile.ProfileSettingsManager;
-import net.gahvila.gahvilacore.Profiles.Prefix.Backend.PrefixManager;
-import net.gahvila.gahvilacore.Profiles.Prefix.Frontend.DialogMenu.PrefixColorDialog;
-import net.gahvila.gahvilacore.Profiles.Prefix.Frontend.DialogMenu.PrefixMainDialog;
-import net.gahvila.gahvilacore.Profiles.Prefix.Frontend.DialogMenu.PrefixTypeDialog;
-import net.gahvila.gahvilacore.Profiles.Prefix.Frontend.PrefixCommand;
-import net.gahvila.gahvilacore.Teleport.Spawn.SpawnCommand;
-import net.gahvila.gahvilacore.Teleport.Spawn.SpawnTeleport;
-
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
-import net.gahvila.gahvilacore.Teleport.TeleportManager;
+import net.gahvila.gahvilacore.commandwhitelist.PaperCommandWhitelistCommand;
+import net.gahvila.gahvilacore.commandwhitelist.PaperCommandWhitelistManager;
+import net.gahvila.gahvilacore.core.CoreCommand;
+import net.gahvila.gahvilacore.currency.CurrencyRepository;
+import net.gahvila.gahvilacore.currency.GolikotAPI;
+import net.gahvila.gahvilacore.currency.PaperCurrencyManager;
+import net.gahvila.gahvilacore.database.MariaDbManager;
+import net.gahvila.gahvilacore.database.PlayerDataRepository;
+import net.gahvila.gahvilacore.essentials.commands.*;
+import net.gahvila.gahvilacore.music.musicblocks.MusicBlockCommand;
+import net.gahvila.gahvilacore.music.musicblocks.MusicBlockManager;
+import net.gahvila.gahvilacore.music.MusicManager;
+import net.gahvila.gahvilacore.music.playermusicblocks.PlayerMusicBlockCommand;
+import net.gahvila.gahvilacore.music.playermusicblocks.PlayerMusicBlockDialogMenu;
+import net.gahvila.gahvilacore.music.playermusicblocks.PlayerMusicBlockManager;
+import net.gahvila.gahvilacore.music.sync.MusicSyncManager;
+import net.gahvila.gahvilacore.music.teto.TetoSpeechAPI;
+import net.gahvila.gahvilacore.music.teto.TetoSpeechManager;
+import net.gahvila.gahvilacore.placeholder.Placeholders;
+import net.gahvila.gahvilacore.profiles.particles.backend.ParticleListener;
+import net.gahvila.gahvilacore.profiles.particles.backend.ParticleManager;
+import net.gahvila.gahvilacore.profiles.particles.frontend.dialogmenu.ParticleMainDialog;
+import net.gahvila.gahvilacore.profiles.particles.frontend.dialogmenu.ParticleTypeDialog;
+import net.gahvila.gahvilacore.profiles.particles.frontend.ParticleCommand;
+import net.gahvila.gahvilacore.profiles.profile.PaperProfileListener;
+import net.gahvila.gahvilacore.network.ChannelConstants;
+import net.gahvila.gahvilacore.pets.PaperPetCommand;
+import net.gahvila.gahvilacore.pets.PaperPetListener;
+import net.gahvila.gahvilacore.pets.PaperPetMainDialog;
+import net.gahvila.gahvilacore.pets.PaperPetManager;
+import net.gahvila.gahvilacore.pets.PaperPetTypeDialog;
+import net.gahvila.gahvilacore.pose.PaperPoseCommands;
+import net.gahvila.gahvilacore.pose.PaperPoseListener;
+import net.gahvila.gahvilacore.pose.PaperPoseManager;
+import net.gahvila.gahvilacore.reconnect.PaperReconnectListener;
+import net.gahvila.gahvilacore.teleport.spawn.SpawnCommand;
+import net.gahvila.gahvilacore.teleport.spawn.SpawnTeleport;
+import net.gahvila.gahvilacore.teleport.TeleportManager;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.PluginManager;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
-
-import java.util.Optional;
 
 public final class GahvilaCore extends JavaPlugin {
     public static GahvilaCore instance;
-    private PrefixManager prefixManager;
-    private PrefixTypeDialog prefixTypeDialog;
-    private PrefixMainDialog prefixMainDialog;
-    private PrefixColorDialog prefixColorDialog;
+    private MariaDbManager mariaDbManager;
+    private PlayerDataRepository playerDataRepository;
+    private CurrencyRepository currencyRepository;
+    private PaperCurrencyManager currencyManager;
+    private PaperActionBarManager actionBarManager;
     private ParticleManager particleManager;
     private ParticleMainDialog particleMainDialog;
     private ParticleTypeDialog particleTypeDialog;
-    private PlaytimeManager playtimeManager;
-    private AfkManager afkManager;
+    private PaperPetManager petManager;
+    private PaperPetMainDialog petMainDialog;
+    private PaperPetTypeDialog petTypeDialog;
+    private PaperPoseManager poseManager;
     private PluginManager pluginManager;
     private TeleportManager teleportManager;
     private MusicManager musicManager;
     private MusicBlockManager musicBlockManager;
     private PlayerMusicBlockManager playerMusicBlockManager;
     private PlayerMusicBlockDialogMenu playerMusicBlockDialogMenu;
-    private ProfileSettingsManager profileSettingsManager;
-    private ProfileMainDialog profileMainDialog;
-    private ProfileSettingsDialog profileSettingsDialog;
-    private ProfileCosmeticsDialog profileCosmeticsDialog;
-    private ProfileDataDialog profileDataDialog;
     private PaperCommandForwarder commandForwarder;
-    private net.gahvila.gahvilacore.Music.sync.MusicSyncManager musicSyncManager;
+    private PaperCommandWhitelistManager commandWhitelistManager;
+    private MusicSyncManager musicSyncManager;
+    private TetoSpeechManager tetoSpeechManager;
 
     public GahvilaCore() {
         instance = this;
@@ -94,20 +97,34 @@ public final class GahvilaCore extends JavaPlugin {
 
         instance = this;
         pluginManager = Bukkit.getPluginManager();
-        prefixManager = new PrefixManager();
-        prefixTypeDialog = new PrefixTypeDialog(prefixManager);
-        prefixMainDialog = new PrefixMainDialog(prefixManager);
-        prefixColorDialog = new PrefixColorDialog(prefixManager);
-        afkManager = new AfkManager();
-        playtimeManager = new PlaytimeManager(Optional.of(afkManager));
+
+        mariaDbManager = new MariaDbManager(ConfigManager.getDatabaseConfig(), getSLF4JLogger(), "GahvilaCore-Paper");
+        mariaDbManager.init();
+        playerDataRepository = new PlayerDataRepository(mariaDbManager, getSLF4JLogger());
+        currencyRepository = new CurrencyRepository(mariaDbManager, getSLF4JLogger());
+        currencyManager = new PaperCurrencyManager(this, currencyRepository);
+        currencyManager.init();
+        getServer().getMessenger().registerIncomingPluginChannel(this, ChannelConstants.CURRENCY_CHANNEL, currencyManager);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, ChannelConstants.CURRENCY_CHANNEL);
+        registerListeners(currencyManager);
+        getServer().getServicesManager().register(
+                GolikotAPI.class,
+                currencyManager,
+                this,
+                ServicePriority.Normal
+        );
+
         teleportManager = new TeleportManager();
 
-        //afk
-        registerListeners(new AfkEvents(afkManager));
-        afkManager.startAfkScheduler();
-
         musicManager = new MusicManager();
+        actionBarManager = new PaperActionBarManager(this);
+        actionBarManager.start();
+        getServer().getMessenger().registerIncomingPluginChannel(this, ChannelConstants.ACTIONBAR_CHANNEL, actionBarManager);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, ChannelConstants.ACTIONBAR_CHANNEL);
+        registerListeners(actionBarManager);
+
         musicBlockManager = new MusicBlockManager(this, musicManager);
+        musicBlockManager.getPlatform().setActionBarManager(actionBarManager);
         musicManager.setMusicBlockManager(musicBlockManager);
 
         playerMusicBlockManager = new PlayerMusicBlockManager(this, musicManager, musicBlockManager);
@@ -119,47 +136,37 @@ public final class GahvilaCore extends JavaPlugin {
             this.getLogger().info("Ladattu musiikit ja musiikkipalikat " + executionTime + " millisekuntissa.");
         });
 
-        //playtime
-        playtimeManager = new PlaytimeManager(Optional.of(afkManager));
-        registerListeners(new PlaytimeListener(playtimeManager));
-        playtimeManager.startScheduledSaveTask();
-
-        //spawn
+        // spawn
         Bukkit.getPluginManager().registerEvents(new SpawnTeleport(teleportManager), this);
 
-        //placeholder
-        if(Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
-            new Placeholders(this, prefixManager, afkManager, playtimeManager, particleManager).register();
-        }
-
-        //chat
-        getServer().getMessenger().registerOutgoingPluginChannel(this, net.gahvila.gahvilacore.chat.PaperChatListener.CHAT_CHANNEL);
-        registerListeners(new net.gahvila.gahvilacore.chat.PaperChatListener(this));
-
-        //particles
-        particleManager = new ParticleManager(this);
+        // particles
+        particleManager = new ParticleManager(this, playerDataRepository, mariaDbManager);
         particleMainDialog = new ParticleMainDialog(particleManager);
         particleTypeDialog = new ParticleTypeDialog(particleManager);
-
-        //profile
-        profileSettingsManager = new ProfileSettingsManager(this);
-        profileMainDialog = new ProfileMainDialog(this, prefixManager);
-        profileSettingsDialog = new ProfileSettingsDialog(profileSettingsManager);
-        profileCosmeticsDialog = new ProfileCosmeticsDialog(prefixManager, prefixMainDialog);
-        profileDataDialog = new ProfileDataDialog(this, profileSettingsManager, playtimeManager);
-
-        profileMainDialog.setDialogs(profileSettingsDialog, profileCosmeticsDialog, profileDataDialog);
-        profileSettingsDialog.setMainDialog(profileMainDialog);
-        profileCosmeticsDialog.setMainDialog(profileMainDialog);
-        profileCosmeticsDialog.setParticleMainDialog(particleMainDialog);
-        profileDataDialog.setMainDialog(profileMainDialog);
-
         particleManager.startTask(this);
         registerListeners(new ParticleListener(this, particleManager));
 
-        PaperProfileListener profileListener = new PaperProfileListener(this, profileSettingsManager);
-        getServer().getMessenger().registerOutgoingPluginChannel(this, ProfileSettingsManager.PROFILE_CHANNEL);
-        getServer().getMessenger().registerIncomingPluginChannel(this, ProfileSettingsManager.PROFILE_CHANNEL, profileListener);
+        // pets
+        petManager = new PaperPetManager(this, playerDataRepository, mariaDbManager);
+        petMainDialog = new PaperPetMainDialog(petManager);
+        petTypeDialog = new PaperPetTypeDialog(petManager);
+        petManager.startTask(this);
+        registerListeners(new PaperPetListener(petManager));
+
+        // poses (packet-based /sit, /crawl, /lay)
+        poseManager = new PaperPoseManager(this);
+        poseManager.setActionBarManager(actionBarManager);
+        poseManager.start();
+        registerListeners(new PaperPoseListener(poseManager));
+
+        // placeholder (registered after particleManager and currencyManager are initialized)
+        if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
+            new Placeholders(this, particleManager, currencyManager).register();
+        }
+
+        // profile TPA sync receiver (Velocity -> Paper) with MariaDB fallback
+        PaperProfileListener profileListener = new PaperProfileListener(this, playerDataRepository, mariaDbManager);
+        getServer().getMessenger().registerIncomingPluginChannel(this, ChannelConstants.PROFILE_CHANNEL, profileListener);
         registerListeners(profileListener);
 
         // proxy command forwarder
@@ -167,21 +174,41 @@ public final class GahvilaCore extends JavaPlugin {
         getServer().getMessenger().registerOutgoingPluginChannel(this, PaperCommandForwarder.COMMAND_CHANNEL);
         commandForwarder.registerCommands();
 
+        // command whitelist & subcommand blacklist
+        commandWhitelistManager = new PaperCommandWhitelistManager(this);
+        commandWhitelistManager.init();
+        registerListeners(commandWhitelistManager);
+        new PaperCommandWhitelistCommand(this, commandWhitelistManager).registerCommands();
+
         // music sync
-        this.musicSyncManager = new net.gahvila.gahvilacore.Music.sync.MusicSyncManager(this);
-        getServer().getMessenger().registerIncomingPluginChannel(this, net.gahvila.gahvilacore.Music.sync.MusicSyncManager.MUSIC_SYNC_CHANNEL, musicSyncManager);
-        getServer().getMessenger().registerOutgoingPluginChannel(this, net.gahvila.gahvilacore.Music.sync.MusicSyncManager.MUSIC_SYNC_CHANNEL);
+        this.musicSyncManager = new MusicSyncManager(this);
+        getServer().getMessenger().registerIncomingPluginChannel(this, MusicSyncManager.MUSIC_SYNC_CHANNEL, musicSyncManager);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, MusicSyncManager.MUSIC_SYNC_CHANNEL);
         registerListeners(musicSyncManager);
 
         // reconnect holding bypass listener
-        net.gahvila.gahvilacore.reconnect.PaperReconnectListener reconnectListener = new net.gahvila.gahvilacore.reconnect.PaperReconnectListener();
-        getServer().getMessenger().registerIncomingPluginChannel(this, net.gahvila.gahvilacore.network.ChannelConstants.RECONNECT_CHANNEL, reconnectListener);
-        getServer().getMessenger().registerOutgoingPluginChannel(this, net.gahvila.gahvilacore.network.ChannelConstants.RECONNECT_CHANNEL);
+        PaperReconnectListener reconnectListener = new PaperReconnectListener();
+        getServer().getMessenger().registerIncomingPluginChannel(this, ChannelConstants.RECONNECT_CHANNEL, reconnectListener);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, ChannelConstants.RECONNECT_CHANNEL);
         registerListeners(reconnectListener);
 
-        for (org.bukkit.entity.Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+        // suppress leaked vanilla backend chat (Velocity owns global chat)
+        registerListeners(new PaperChatSuppressor());
+
+        for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
             musicSyncManager.queryPackStatus(onlinePlayer);
+            particleManager.loadPlayer(onlinePlayer);
+            petManager.loadPlayer(onlinePlayer);
+            profileListener.preloadAsync(onlinePlayer);
         }
+
+        tetoSpeechManager = new TetoSpeechManager(this);
+        getServer().getServicesManager().register(
+                TetoSpeechAPI.class,
+                tetoSpeechManager,
+                this,
+                ServicePriority.Normal
+        );
 
         registerCommands();
     }
@@ -191,25 +218,54 @@ public final class GahvilaCore extends JavaPlugin {
         if (particleManager != null) {
             particleManager.stopTask();
         }
+        if (petManager != null) {
+            petManager.stopTask();
+        }
+        if (poseManager != null) {
+            poseManager.stop();
+        }
+        if (actionBarManager != null) {
+            actionBarManager.stop();
+        }
         if (musicBlockManager != null) {
-            musicBlockManager.stopAll();
+            musicBlockManager.shutdown();
         }
         if (playerMusicBlockManager != null) {
             playerMusicBlockManager.shutdown();
         }
+        if (tetoSpeechManager != null) {
+            try {
+                getServer().getServicesManager().unregister(
+                        TetoSpeechAPI.class,
+                        tetoSpeechManager
+                );
+            } catch (Throwable ignored) {
+            }
+            tetoSpeechManager.shutdown();
+        }
+        if (commandWhitelistManager != null) {
+            commandWhitelistManager.shutdown();
+        }
+        if (currencyManager != null) {
+            try {
+                getServer().getServicesManager().unregister(GolikotAPI.class, currencyManager);
+            } catch (Throwable ignored) {
+            }
+            currencyManager.shutdown();
+        }
+        if (mariaDbManager != null) {
+            mariaDbManager.shutdown();
+        }
     }
 
-    private void registerListeners(Listener...listeners){
-        for(Listener listener : listeners){
+    private void registerListeners(Listener... listeners) {
+        for (Listener listener : listeners) {
             pluginManager.registerEvents(listener, this);
         }
     }
 
     private void registerCommands() {
-        AfkCommand afkCommand = new AfkCommand(afkManager);
-        afkCommand.registerCommands(this);
-
-        CoreCommand coreCommand = new CoreCommand(teleportManager);
+        CoreCommand coreCommand = new CoreCommand(teleportManager, tetoSpeechManager);
         coreCommand.registerCommands(this);
 
         FlyCommand flyCommand = new FlyCommand();
@@ -234,36 +290,37 @@ public final class GahvilaCore extends JavaPlugin {
         SpawnCommand spawnCommand = new SpawnCommand(teleportManager);
         spawnCommand.registerCommands(this);
 
-        PlaytimeCommand playtimeCommand = new PlaytimeCommand(playtimeManager);
-        playtimeCommand.registerCommands(this);
-
-        PrefixCommand prefixCommand = new PrefixCommand(prefixTypeDialog, prefixMainDialog, prefixColorDialog, prefixManager);
-        prefixCommand.registerCommands(this);
-
         ParticleCommand particleCommand = new ParticleCommand(particleMainDialog, particleTypeDialog, particleManager);
         particleCommand.registerCommands(this);
+
+        PaperPetCommand petCommand = new PaperPetCommand(petMainDialog, petTypeDialog, petManager);
+        petCommand.registerCommands(this);
 
         TeleportCommands teleportCommands = new TeleportCommands();
         teleportCommands.registerCommands(this);
 
-        ProfileCommand profileCommand = new ProfileCommand(profileMainDialog, profileSettingsDialog, profileCosmeticsDialog, profileDataDialog);
-        profileCommand.registerCommands(this);
+        PaperPoseCommands poseCommands = new PaperPoseCommands(poseManager);
+        poseCommands.registerCommands(this);
     }
 
     public ParticleManager getParticleManager() {
         return particleManager;
     }
 
-    public ProfileSettingsManager getProfileSettingsManager() {
-        return profileSettingsManager;
+    public void openParticleMenu(Player player) {
+        if (particleMainDialog != null && player != null && player.isOnline()) {
+            particleMainDialog.show(player);
+        }
     }
 
-    public PlaytimeManager getPlaytimeManager() {
-        return playtimeManager;
+    public PaperPetManager getPetManager() {
+        return petManager;
     }
 
-    public PrefixManager getPrefixManager() {
-        return prefixManager;
+    public void openPetMenu(Player player) {
+        if (petMainDialog != null && player != null && player.isOnline()) {
+            petMainDialog.show(player);
+        }
     }
 
     public static GahvilaCore getInstance() {
@@ -280,11 +337,15 @@ public final class GahvilaCore extends JavaPlugin {
         return commandForwarder;
     }
 
+    public PaperCommandWhitelistManager getCommandWhitelistManager() {
+        return commandWhitelistManager;
+    }
+
     public boolean dispatchProxyCommand(Player player, String command) {
         return commandForwarder != null && commandForwarder.dispatchProxyCommand(player, command);
     }
 
-    public net.gahvila.gahvilacore.Music.sync.MusicSyncManager getMusicSyncManager() {
+    public MusicSyncManager getMusicSyncManager() {
         return musicSyncManager;
     }
 
@@ -292,11 +353,27 @@ public final class GahvilaCore extends JavaPlugin {
         return playerMusicBlockManager;
     }
 
+    public TetoSpeechAPI getTetoSpeechAPI() {
+        return tetoSpeechManager;
+    }
+
+    public TetoSpeechManager getTetoSpeechManager() {
+        return tetoSpeechManager;
+    }
+
+    public GolikotAPI getGolikotAPI() {
+        return currencyManager;
+    }
+
+    public PaperCurrencyManager getCurrencyManager() {
+        return currencyManager;
+    }
+
+    public PaperActionBarManager getActionBarManager() {
+        return actionBarManager;
+    }
+
     public void openMusicMenu(Player player) {
-        if (profileSettingsManager != null && !profileSettingsManager.isGahvilaPackEnabled(player)) {
-            player.sendMessage(toMM("<red>Sinulla ei ole Gahvila-pakettia käytössä. Ota se käyttöön profiilivalikosta (<yellow>/profiili</yellow>) kuunnellaksesi musiikkia.</red>"));
-            return;
-        }
         dispatchProxyCommand(player, "music");
     }
 }

@@ -27,6 +27,11 @@ allprojects {
     repositories {
         mavenLocal()
         mavenCentral()
+        maven("https://central.sonatype.com/repository/maven-snapshots/") {
+            content {
+                includeGroup("net.minestom")
+            }
+        }
         gradlePluginPortal()
         maven("https://jitpack.io")
         maven("https://maven.enginehub.org/repo/")
@@ -58,8 +63,12 @@ dependencies {
     implementation(project(":common"))
     implementation(project(":paper"))
     implementation(project(":velocity"))
+    implementation(project(":minestom")) {
+        exclude(group = "net.kyori")
+    }
 
     implementation("com.github.simplix-softworks:simplixstorage:3.2.7")
+    implementation("org.mariadb.jdbc:mariadb-java-client:3.5.7")
     implementation("com.zaxxer:HikariCP:6.3.0") {
         exclude(group = "org.slf4j")
     }
@@ -122,19 +131,24 @@ tasks {
         archiveClassifier.set("")
         archiveFileName.set("${rootProject.name}-${version}.jar")
 
-        relocate("com.zaxxer.hikari", "net.gahvila.gahvilacore.shaded.hikari")
+        mergeServiceFiles()
+
         relocate("de.leonhard.storage", "net.gahvila.gahvilacore.shaded.storage")
         relocate("de.tr7zw.changeme.nbtapi", "net.gahvila.gahvilacore.shaded.nbtapi")
         relocate("com.esotericsoftware.yamlbeans", "net.gahvila.gahvilacore.shaded.yamlbeans")
         relocate("org.json", "net.gahvila.gahvilacore.shaded.json")
+        relocate("com.zaxxer.hikari", "net.gahvila.gahvilacore.shaded.hikari")
+        relocate("org.mariadb.jdbc", "net.gahvila.gahvilacore.shaded.mariadb")
 
         exclude("org/slf4j/**")
         exclude("org/jetbrains/**")
         exclude("org/intellij/**")
+        exclude("net/kyori/**")
 
         from(project(":common").sourceSets.main.get().output)
         from(project(":paper").sourceSets.main.get().output)
         from(project(":velocity").sourceSets.main.get().output)
+        from(project(":minestom").sourceSets.main.get().output)
 
         configurations = listOf(project.configurations.runtimeClasspath.get())
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE

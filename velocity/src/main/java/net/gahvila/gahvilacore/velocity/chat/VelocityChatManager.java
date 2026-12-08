@@ -1,89 +1,156 @@
 package net.gahvila.gahvilacore.velocity.chat;
 
+import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.Subscribe;
-import com.velocitypowered.api.event.connection.PluginMessageEvent;
+import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
-import com.velocitypowered.api.proxy.ServerConnection;
-import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
+import de.leonhard.storage.Yaml;
+import net.gahvila.gahvilacore.utils.ChatLinkUtils;
 import net.gahvila.gahvilacore.velocity.discord.VelocityDiscordManager;
+import net.gahvila.gahvilacore.velocity.prefix.VelocityPrefixManager;
+import net.gahvila.gahvilacore.velocity.profile.VelocityProfileManager;
+import net.gahvila.gahvilacore.velocity.punish.PunishmentMessages;
+import net.gahvila.gahvilacore.velocity.punish.VelocityPunishmentManager;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.slf4j.Logger;
 
-import java.io.ByteArrayInputStream;
-import java.io.DataInputStream;
-import java.util.UUID;
+import java.nio.file.Path;
 
-import static net.gahvila.gahvilacore.Utils.MiniMessageUtils.toMM;
+import static net.gahvila.gahvilacore.utils.MiniMessageUtils.toMM;
 
+/**
+ * Global proxy chat formatter and broadcaster using Velocity's PlayerChatEvent.
+ * Relies on SignedVelocity to safely cancel backend forwarding without invalidating chat chains.
+ */
 public class VelocityChatManager {
 
-    public static final MinecraftChannelIdentifier CHAT_CHANNEL = MinecraftChannelIdentifier.from("gahvila:chat");
+    private static final String DEFAULT_FORMAT = "%gahvilacore_prefixandname% <yellow>»</yellow><reset> <message>";
 
     private final ProxyServer server;
     private final Logger logger;
+    private final Path dataDirectory;
     private final VelocityDiscordManager discordManager;
+    private final VelocityPrefixManager prefixManager;
+    private final VelocityProfileManager profileManager;
+    private volatile VelocityPunishmentManager punishmentManager;
 
-    public VelocityChatManager(ProxyServer server, Logger logger, VelocityDiscordManager discordManager) {
+    private volatile boolean enabled = true;
+    private volatile boolean formatLinks = true;
+    private volatile String format = DEFAULT_FORMAT;
+
+    public VelocityChatManager(
+            ProxyServer server,
+            Logger logger,
+            Path dataDirectory,
+            VelocityDiscordManager discordManager,
+            VelocityPrefixManager prefixManager,
+            VelocityProfileManager profileManager
+    ) {
         this.server = server;
         this.logger = logger;
+        this.dataDirectory = dataDirectory;
         this.discordManager = discordManager;
+        this.prefixManager = prefixManager;
+        this.profileManager = profileManager;
     }
 
-    public void registerChannel() {
-        server.getChannelRegistrar().register(CHAT_CHANNEL);
+    public void setPunishmentManager(VelocityPunishmentManager punishmentManager) {
+        this.punishmentManager = punishmentManager;
+    }
+
+    public void init() {
+        loadConfig();
+    }
+
+    public synchronized void loadConfig() {
+        try {
+            Yaml config = new Yaml("config.yml", dataDirectory.toString());
+            this.enabled = config.getOrDefault("chat.enabled", true);
+            this.formatLinks = config.getOrDefault("chat.format-links", true);
+            this.format = config.getOrDefault("chat.format", DEFAULT_FORMAT);
+        } catch (Exception e) {
+            logger.warn("Failed to load chat configuration: {}", e.getMessage());
+        }
     }
 
     public void reload() {
-        // Chat manager reload if needed
+        loadConfig();
     }
 
-    @Subscribe
-    public void onPluginMessage(PluginMessageEvent event) {
-        if (!event.getIdentifier().equals(CHAT_CHANNEL)) {
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    @Subscribe(order = PostOrder.LATE)
+    public void onPlayerChat(PlayerChatEvent event) {
+        if (!enabled || !event.getResult().isAllowed()) {
             return;
         }
 
-        // Tell Velocity not to forward this custom payload packet downstream to player
-        event.setResult(PluginMessageEvent.ForwardResult.handled());
+        // SignedVelocity ensures backend servers honor this denial without kicking for chat chain sync
+        event.setResult(PlayerChatEvent.ChatResult.denied());
+        broadcastChat(event.getPlayer(), event.getMessage(), null);
+    }
 
-        if (!(event.getSource() instanceof ServerConnection)) {
+    /**
+     * Handles chat sent by a player being held in {@code VelocityReconnectManager} while a backend server restarts.
+     * Honors active mutes without touching the severed backend connection.
+     */
+    public void handleHeldChat(Player player, String rawMessage, String targetServerName) {
+        if (!enabled || player == null || rawMessage == null || rawMessage.isBlank()) {
             return;
         }
 
-        try {
-            DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()));
-            String type = in.readUTF();
-
-            if ("chat".equals(type)) {
-                UUID uuid = UUID.fromString(in.readUTF());
-                String username = in.readUTF();
-                String formattedMiniMessage = in.readUTF();
-                String rawMessage = in.readUTF();
-
-                Component chatComponent = toMM(formattedMiniMessage);
-
-                // Broadcast to all players on the proxy network
-                for (Player p : server.getAllPlayers()) {
-                    p.sendMessage(chatComponent);
-                }
-
-                // Log to proxy console
-                server.getConsoleCommandSource().sendMessage(chatComponent);
-
-                // Forward to Discord
-                if (discordManager != null) {
-                    var pm = net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance() != null
-                            ? net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity.getInstance().getProfileManager()
-                            : null;
-                    if (pm == null || pm.isDiscordEnabled(uuid)) {
-                        discordManager.onPlayerChat(uuid, username, rawMessage, formattedMiniMessage);
-                    }
-                }
+        VelocityPunishmentManager pm = this.punishmentManager;
+        if (pm != null && pm.isActiveEnforcement()) {
+            var mute = pm.getActiveMute(player);
+            if (mute != null) {
+                player.sendMessage(PunishmentMessages.muteLayout(mute));
+                return;
             }
-        } catch (Exception e) {
-            logger.error("Failed to parse chat plugin message: {}", e.getMessage(), e);
+        }
+
+        broadcastChat(player, rawMessage, targetServerName);
+    }
+
+    public void broadcastChat(Player player, String rawMessage, String serverNameOverride) {
+        if (!enabled || player == null || rawMessage == null) {
+            return;
+        }
+
+        String safeMessage = player.hasPermission("gahvilacore.chat.color")
+                ? rawMessage
+                : MiniMessage.miniMessage().escapeTags(rawMessage);
+
+        if (formatLinks) {
+            safeMessage = ChatLinkUtils.formatLinks(safeMessage);
+        }
+
+        String prefixAndName = prefixManager != null ? prefixManager.generatePrefixAndName(player) : player.getUsername();
+        String prefix = prefixManager != null ? prefixManager.generatePrefix(player) : "";
+        String serverName = (serverNameOverride != null && !serverNameOverride.isBlank())
+                ? serverNameOverride
+                : player.getCurrentServer().map(s -> s.getServerInfo().getName()).orElse("");
+
+        String formattedMiniMessage = format
+                .replace("%gahvilacore_prefixandname%", prefixAndName)
+                .replace("<prefix_and_name>", prefixAndName)
+                .replace("<prefix>", prefix)
+                .replace("<name>", player.getUsername())
+                .replace("<server>", serverName)
+                .replace("<message>", safeMessage);
+
+        Component chatComponent = toMM(formattedMiniMessage);
+
+        for (Player target : server.getAllPlayers()) {
+            target.sendMessage(chatComponent);
+        }
+        server.getConsoleCommandSource().sendMessage(chatComponent);
+
+        if (discordManager != null && (profileManager == null || profileManager.isDiscordEnabled(player.getUniqueId()))) {
+            discordManager.onPlayerChat(player.getUniqueId(), player.getUsername(), rawMessage, formattedMiniMessage);
         }
     }
 }
-

@@ -2,29 +2,51 @@ download-server-username: "admin"
 download-server-password: "1234"
 download-server-url: ""
 
-# GAHVILA RESOURCE PACK
-# Direct URL to Gahvila-paketti (if left blank, defaults to download-server-url + Instruments.zip)
-gahvila-pack-url: ""
-# Optional SHA-1 hash of the resource pack (40 hex characters)
-gahvila-pack-hash: ""
-# Message shown when prompting player to download the pack
-gahvila-pack-prompt: "<yellow>Gahvila:</yellow> Lataa Gahvila-paketti parasta pelikokemusta varten."
-# Whether the resource pack is mandatory to play on the server (default: false)
-gahvila-pack-required: false
-
 server-name: "unknown"
 server-season: 0
 spawn-on-join: true
 spawn-on-first-join: true
+suppress-vanilla-chat: true
 
-# -------------------------------------------------------
-# Chat Configuration
-# -------------------------------------------------------
-chat:
+database:
   enabled: true
-  # Automatically convert links into clickable URLs in chat
-  format-links: true
-  # Format using MiniMessage and PlaceholderAPI placeholders.
-  format: "%gahvilacore_prefixandname% <yellow>»</yellow><reset> <message>"
+  host: "127.0.0.1"
+  port: 3306
+  database: "gahvilacore"
+  username: "gahvilacore"
+  password: ""
+  use-ssl: false
+  pool:
+    maximum-pool-size: 5
+    minimum-idle: 1
+    connection-timeout-ms: 5000
 
-
+command-whitelist:
+  enabled: true
+  messages:
+    prefix: ''
+    no_permission: Tuntematon komento.
+    no_such_subcommand: Tuntematon komento.
+    config_reloaded: '<yellow>Configuration reloaded.'
+    added_to_whitelist: '<yellow>Whitelisted command <gold>%s <yellow>for permission <gold>%s'
+    removed_from_whitelist: '<yellow>Removed command <gold>%s <yellow>from permission <gold>%s'
+    group_doesnt_exist: '<red>Group doesn''t exist or error occured'
+  groups:
+    default:
+      commands:
+        - spawn
+        - tpa
+        - tpahere
+        - tpacancel
+        - tpayes
+        - tpy
+        - tpano
+        - tpn
+        - particles
+        - pet
+        - pets
+        - lemmikki
+        - lemmikit
+        - serverinfo
+        - playermusicblock
+      subcommands: []

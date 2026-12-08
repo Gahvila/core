@@ -2,296 +2,357 @@ package net.gahvila.gahvilacore.velocity.profile;
 
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
+import net.gahvila.gahvilacore.music.engine.audio.InstrumentsPack;
+import net.gahvila.gahvilacore.i18n.GahvilaLang;
+import net.gahvila.gahvilacore.i18n.Language;
 import net.gahvila.gahvilacore.model.PunishmentRecord;
+import net.gahvila.gahvilacore.network.ChannelConstants;
 import net.gahvila.gahvilacore.velocity.GahvilaCoreVelocity;
+import net.gahvila.gahvilacore.velocity.database.VelocityPlayerDataService;
 import net.gahvila.gahvilacore.velocity.music.VelocityMusicManager;
+import net.gahvila.gahvilacore.velocity.punish.VelocityPunishmentManager;
 import org.slf4j.Logger;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
-import java.util.*;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class VelocityProfileManager {
 
-    public static final MinecraftChannelIdentifier PROFILE_CHANNEL = MinecraftChannelIdentifier.from("gahvila:profile");
+    public static final MinecraftChannelIdentifier PROFILE_CHANNEL =
+            MinecraftChannelIdentifier.from(ChannelConstants.PROFILE_CHANNEL);
 
     private final GahvilaCoreVelocity plugin;
     private final ProxyServer server;
+    private final VelocityPlayerDataService dataService;
     private final Logger logger;
+    private volatile VelocityPunishmentManager punishmentManager;
 
-    private final Set<UUID> discordDisabled = ConcurrentHashMap.newKeySet();
-    private final Set<UUID> speakerDisabled = ConcurrentHashMap.newKeySet();
-    private final Set<UUID> gahvilaPackEnabled = ConcurrentHashMap.newKeySet();
-    private final Set<UUID> gahvilaPackConfigured = ConcurrentHashMap.newKeySet();
-
-    public VelocityProfileManager(GahvilaCoreVelocity plugin, ProxyServer server, Logger logger) {
+    public VelocityProfileManager(
+            GahvilaCoreVelocity plugin,
+            ProxyServer server,
+            VelocityPlayerDataService dataService,
+            Logger logger
+    ) {
         this.plugin = plugin;
         this.server = server;
+        this.dataService = dataService;
         this.logger = logger;
+    }
+
+    public void init() {
+    }
+
+    public void shutdown() {
     }
 
     public void registerChannel() {
         server.getChannelRegistrar().register(PROFILE_CHANNEL);
     }
 
+    // -------------------------------------------------------------------------
+    // Discord setting (MariaDB backed via VelocityPlayerDataService)
+    // -------------------------------------------------------------------------
+
     public boolean isDiscordEnabled(UUID uuid) {
-        return !discordDisabled.contains(uuid);
+        if (uuid == null) return true;
+        Boolean val = dataService.getRecord(uuid).discordEnabled();
+        return val != null ? val : true;
     }
 
-    public void setDiscordEnabled(UUID uuid, boolean enabled) {
-        if (enabled) {
-            discordDisabled.remove(uuid);
-        } else {
-            discordDisabled.add(uuid);
+    public boolean isDiscordEnabled(Player player) {
+        return player == null || isDiscordEnabled(player.getUniqueId());
+    }
+
+    public void setDiscordEnabled(Player player, boolean enabled) {
+        if (player == null) return;
+        dataService.setDiscordEnabled(player.getUniqueId(), player.getUsername(), enabled);
+    }
+
+    public boolean toggleDiscordEnabled(Player player) {
+        boolean next = !isDiscordEnabled(player);
+        setDiscordEnabled(player, next);
+        return next;
+    }
+
+    // -------------------------------------------------------------------------
+    // TPA setting (MariaDB backed + synced to Paper)
+    // -------------------------------------------------------------------------
+
+    public boolean isTpaEnabled(UUID uuid) {
+        if (uuid == null) return true;
+        Boolean val = dataService.getRecord(uuid).tpaEnabled();
+        return val != null ? val : true;
+    }
+
+    public boolean isTpaEnabled(Player player) {
+        return player == null || isTpaEnabled(player.getUniqueId());
+    }
+
+    public void setTpaEnabled(Player player, boolean enabled) {
+        if (player == null) return;
+        dataService.setTpaEnabled(player.getUniqueId(), player.getUsername(), enabled);
+        syncTpaToBackend(player, enabled);
+    }
+
+    public boolean toggleTpaEnabled(Player player) {
+        boolean next = !isTpaEnabled(player);
+        setTpaEnabled(player, next);
+        return next;
+    }
+
+    public void syncTpaToBackend(Player player, boolean enabled) {
+        if (player == null) return;
+        player.getCurrentServer().ifPresent(conn -> sendTpaSync(conn, player.getUniqueId(), enabled));
+    }
+
+    /**
+     * Asks the player's current backend server (Paper or Minestom) to open the cosmetic particle dialog.
+     */
+    public boolean openParticlesOnBackend(Player player) {
+        return sendOpenActionToBackend(player, ChannelConstants.PROFILE_OPEN_PARTICLES_ACTION, "particle");
+    }
+
+    /**
+     * Asks the player's current backend server (Paper or Minestom) to open the companion pet dialog.
+     */
+    public boolean openPetsOnBackend(Player player) {
+        return sendOpenActionToBackend(player, ChannelConstants.PROFILE_OPEN_PETS_ACTION, "pet");
+    }
+
+    private boolean sendOpenActionToBackend(Player player, String action, String label) {
+        if (player == null || !player.isActive()) return false;
+        return player.getCurrentServer().map(conn -> {
+            try {
+                UUID uuid = player.getUniqueId();
+                ByteArrayOutputStream baos = new ByteArrayOutputStream(32);
+                DataOutputStream out = new DataOutputStream(baos);
+                out.writeUTF(action);
+                out.writeLong(uuid.getMostSignificantBits());
+                out.writeLong(uuid.getLeastSignificantBits());
+                byte[] bytes = baos.toByteArray();
+                if (!conn.sendPluginMessage(PROFILE_CHANNEL, bytes)) {
+                    return conn.getServer().sendPluginMessage(PROFILE_CHANNEL, bytes);
+                }
+                return true;
+            } catch (Exception e) {
+                logger.warn("Failed to request {} dialog on backend for {}: {}", label, player.getUsername(), e.getMessage());
+                return false;
+            }
+        }).orElse(false);
+    }
+
+    private void sendTpaSync(ServerConnection conn, UUID uuid, boolean enabled) {
+        if (conn == null || uuid == null) return;
+        try {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(32);
+            DataOutputStream out = new DataOutputStream(baos);
+            out.writeUTF(ChannelConstants.PROFILE_TPA_SYNC_ACTION);
+            out.writeLong(uuid.getMostSignificantBits());
+            out.writeLong(uuid.getLeastSignificantBits());
+            out.writeBoolean(enabled);
+            byte[] bytes = baos.toByteArray();
+            if (!conn.sendPluginMessage(PROFILE_CHANNEL, bytes)) {
+                conn.getServer().sendPluginMessage(PROFILE_CHANNEL, bytes);
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to sync TPA setting to backend for {}: {}", uuid, e.getMessage());
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Speaker setting (MariaDB backed + VelocityMusicManager sync)
+    // -------------------------------------------------------------------------
 
     public boolean isSpeakerEnabled(UUID uuid) {
-        return !speakerDisabled.contains(uuid);
+        if (uuid == null) return true;
+        Boolean val = dataService.getRecord(uuid).profileSpeakerEnabled();
+        return val != null ? val : true;
     }
 
-    public void setSpeakerEnabled(UUID uuid, boolean enabled) {
-        if (enabled) {
-            speakerDisabled.remove(uuid);
-        } else {
-            speakerDisabled.add(uuid);
+    public boolean isSpeakerEnabled(Player player) {
+        return player == null || isSpeakerEnabled(player.getUniqueId());
+    }
+
+    public void setSpeakerEnabled(Player player, boolean enabled) {
+        if (player == null) return;
+        UUID uuid = player.getUniqueId();
+        dataService.setProfileSpeakerEnabled(uuid, player.getUsername(), enabled);
+
+        VelocityMusicManager mm = plugin.getMusicManager();
+        if (mm != null) {
+            if (!enabled) {
+                if (mm.getSpeakerEnabled(player)) {
+                    mm.setSpeakerEnabled(player, false);
+                }
+                mm.removeSpeakerListenerFromAll(uuid);
+            } else {
+                mm.addSpeakerListenerIfApplicable(player);
+            }
         }
     }
 
+    public boolean toggleSpeakerEnabled(Player player) {
+        boolean next = !isSpeakerEnabled(player);
+        setSpeakerEnabled(player, next);
+        return next;
+    }
+
+    // -------------------------------------------------------------------------
+    // Gahvila Pack setting (MariaDB backed + VelocityMusicManager sync)
+    // -------------------------------------------------------------------------
+
     public boolean isGahvilaPackEnabled(UUID uuid) {
-        return gahvilaPackEnabled.contains(uuid);
+        return uuid != null && Boolean.TRUE.equals(dataService.getRecord(uuid).packEnabled());
     }
 
     public boolean hasGahvilaPackConfigured(UUID uuid) {
-        return gahvilaPackConfigured.contains(uuid);
+        return uuid != null && Boolean.TRUE.equals(dataService.getRecord(uuid).packConfigured());
     }
 
     public void setGahvilaPackEnabled(UUID uuid, boolean enabled) {
-        if (enabled) {
-            gahvilaPackEnabled.add(uuid);
-        } else {
-            gahvilaPackEnabled.remove(uuid);
-        }
+        if (uuid == null) return;
+        String username = server.getPlayer(uuid).map(Player::getUsername).orElse("");
+        dataService.setPackPreferences(uuid, username, hasGahvilaPackConfigured(uuid), enabled);
     }
 
     public void setGahvilaPackConfigured(UUID uuid, boolean configured) {
-        if (configured) {
-            gahvilaPackConfigured.add(uuid);
-        } else {
-            gahvilaPackConfigured.remove(uuid);
+        if (uuid == null) return;
+        String username = server.getPlayer(uuid).map(Player::getUsername).orElse("");
+        dataService.setPackPreferences(uuid, username, configured, isGahvilaPackEnabled(uuid));
+    }
+
+    public void applyAndPersistPackPreference(Player player, boolean packEnabled) {
+        if (player == null) return;
+        UUID playerUuid = player.getUniqueId();
+
+        boolean prevConfigured = hasGahvilaPackConfigured(playerUuid);
+        boolean prevPackEnabled = isGahvilaPackEnabled(playerUuid);
+        dataService.setPackPreferences(playerUuid, player.getUsername(), true, packEnabled);
+
+        VelocityMusicManager mm = plugin.getMusicManager();
+        if (mm != null) {
+            if (packEnabled) {
+                if (!prevPackEnabled || !prevConfigured) {
+                    mm.clearPackFailure(playerUuid);
+                    if (mm.hasAppliedGahvilaPack(player)) {
+                        InstrumentsPack.setPackActive(playerUuid, true);
+                        mm.sendPackStatus(playerUuid, true);
+                        mm.refreshActiveLyricsForPlayer(player);
+                    } else {
+                        mm.sendGahvilaPack(player);
+                    }
+                }
+            } else {
+                mm.clearPackFailure(playerUuid);
+                InstrumentsPack.setPackActive(playerUuid, false);
+                mm.sendPackStatus(playerUuid, false);
+                mm.clearPlayerLyrics(playerUuid, player);
+                mm.clearSongPlayer(player);
+                mm.removeRadioPlayer(player);
+                mm.removeSpeakerListenerFromAll(playerUuid);
+            }
         }
+    }
+
+    public boolean toggleGahvilaPackEnabled(Player player) {
+        boolean next = !isGahvilaPackEnabled(player.getUniqueId());
+        applyAndPersistPackPreference(player, next);
+        return next;
+    }
+
+    // -------------------------------------------------------------------------
+    // Language setting (MariaDB backed + synced to Paper/Minestom)
+    // -------------------------------------------------------------------------
+
+    public Language getLanguage(UUID uuid) {
+        if (uuid == null) return Language.DEFAULT;
+        String stored = dataService.getRecord(uuid).language();
+        if (stored != null && !stored.isBlank()) {
+            return Language.fromCode(stored);
+        }
+        return GahvilaLang.get(uuid);
+    }
+
+    public Language getLanguage(Player player) {
+        return player == null ? Language.DEFAULT : getLanguage(player.getUniqueId());
+    }
+
+    public void setLanguage(Player player, Language language) {
+        if (player == null) return;
+        Language effective = language != null ? language : Language.DEFAULT;
+        dataService.setLanguage(player.getUniqueId(), player.getUsername(), effective.code());
+        syncLanguageToBackend(player, effective);
+    }
+
+    public Language toggleLanguage(Player player) {
+        Language next = getLanguage(player).next();
+        setLanguage(player, next);
+        return next;
+    }
+
+    public void syncLanguageToBackend(Player player, Language language) {
+        if (player == null) return;
+        Language effective = language != null ? language : Language.DEFAULT;
+        player.getCurrentServer().ifPresent(conn -> sendLanguageSync(conn, player.getUniqueId(), effective));
+    }
+
+    private void sendLanguageSync(ServerConnection conn, UUID uuid, Language language) {
+        if (conn == null || uuid == null || language == null) return;
+        try {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(32);
+            DataOutputStream out = new DataOutputStream(baos);
+            out.writeUTF(ChannelConstants.PROFILE_LANGUAGE_SYNC_ACTION);
+            out.writeLong(uuid.getMostSignificantBits());
+            out.writeLong(uuid.getLeastSignificantBits());
+            out.writeUTF(language.code());
+            byte[] bytes = baos.toByteArray();
+            if (!conn.sendPluginMessage(PROFILE_CHANNEL, bytes)) {
+                conn.getServer().sendPluginMessage(PROFILE_CHANNEL, bytes);
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to sync language setting to backend for {}: {}", uuid, e.getMessage());
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Events & Plugin Messaging
+    // -------------------------------------------------------------------------
+
+    @Subscribe
+    public void onServerPostConnect(ServerPostConnectEvent event) {
+        Player player = event.getPlayer();
+        syncTpaToBackend(player, isTpaEnabled(player));
+        syncLanguageToBackend(player, getLanguage(player));
     }
 
     @Subscribe
     public void onPluginMessage(PluginMessageEvent event) {
-        if (!event.getIdentifier().equals(PROFILE_CHANNEL)) {
-            return;
+        if (event.getIdentifier().equals(PROFILE_CHANNEL)) {
+            event.setResult(PluginMessageEvent.ForwardResult.handled());
         }
+    }
 
-        event.setResult(PluginMessageEvent.ForwardResult.handled());
+    // -------------------------------------------------------------------------
+    // Punishment History Query
+    // -------------------------------------------------------------------------
 
-        if (!(event.getSource() instanceof ServerConnection conn)) {
-            return;
-        }
-
-        try {
-            DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()));
-            String action = in.readUTF();
-
-            if ("settings_update".equals(action)) {
-                UUID playerUuid = UUID.fromString(in.readUTF());
-                boolean discordEnabled = in.readBoolean();
-                boolean speakerEnabled = in.readBoolean();
-                boolean packEnabled = in.available() > 0 && in.readBoolean();
-                boolean packConfigured = in.available() > 0 && in.readBoolean();
-
-                setDiscordEnabled(playerUuid, discordEnabled);
-                setSpeakerEnabled(playerUuid, speakerEnabled);
-
-                boolean prevPackEnabled = isGahvilaPackEnabled(playerUuid);
-                setGahvilaPackEnabled(playerUuid, packEnabled);
-                setGahvilaPackConfigured(playerUuid, packConfigured);
-
-                Player p = server.getPlayer(playerUuid).orElse(null);
-                VelocityMusicManager mm = plugin.getMusicManager();
-
-                // If speaker was disabled, cancel speaker mode if currently active
-                if (!speakerEnabled && p != null && mm != null) {
-                    if (mm.getSpeakerEnabled(p)) {
-                        mm.setSpeakerEnabled(p, false);
-                    }
-                }
-
-                if (mm != null && p != null) {
-                    if (packEnabled) {
-                        net.gahvila.gahvilacore.Music.engine.audio.InstrumentsPack.setPackActive(playerUuid, true);
-                        mm.sendPackStatus(playerUuid, true);
-                        if (!prevPackEnabled) {
-                            mm.sendGahvilaPack(p);
-                        }
-                    } else {
-                        net.gahvila.gahvilacore.Music.engine.audio.InstrumentsPack.setPackActive(playerUuid, false);
-                        mm.sendPackStatus(playerUuid, false);
-                        mm.clearSongPlayer(p);
-                        mm.removeRadioPlayer(p);
-                    }
-                }
-            } else if ("request_punishments".equals(action)) {
-                String requestId = in.readUTF();
-                UUID targetUuid = UUID.fromString(in.readUTF());
-
-                queryPunishments(targetUuid).thenAccept(records -> {
-                    sendPunishmentsResponse(conn, requestId, records);
-                }).exceptionally(t -> {
-                    logger.warn("Failed to respond to punishment request: {}", t.getMessage(), t);
-                    sendPunishmentsResponse(conn, requestId, Collections.emptyList());
-                    return null;
-                });
-            }
-        } catch (Exception e) {
-            logger.error("Failed to handle profile plugin message: {}", e.getMessage(), e);
-        }
+    public void setPunishmentManager(VelocityPunishmentManager punishmentManager) {
+        this.punishmentManager = punishmentManager;
     }
 
     public CompletableFuture<List<PunishmentRecord>> queryPunishments(UUID uuid) {
-        try {
-            var omnibus = space.arim.omnibus.OmnibusProvider.getOmnibus();
-            var opt = omnibus.getRegistry().getProvider(space.arim.libertybans.api.LibertyBans.class);
-            if (opt.isPresent()) {
-                space.arim.libertybans.api.LibertyBans lb = opt.get();
-
-                Set<space.arim.libertybans.api.Victim> victimSet = new HashSet<>();
-                victimSet.add(space.arim.libertybans.api.PlayerVictim.of(uuid));
-                victimSet.add(space.arim.libertybans.api.CompositeVictim.of(
-                        uuid,
-                        space.arim.libertybans.api.CompositeVictim.WILDCARD_ADDRESS
-                ));
-
-                Player onlinePlayer = server.getPlayer(uuid).orElse(null);
-                if (onlinePlayer != null && onlinePlayer.getRemoteAddress() != null && onlinePlayer.getRemoteAddress().getAddress() != null) {
-                    var netAddr = space.arim.libertybans.api.NetworkAddress.of(onlinePlayer.getRemoteAddress().getAddress());
-                    victimSet.add(space.arim.libertybans.api.AddressVictim.of(netAddr));
-                    victimSet.add(space.arim.libertybans.api.CompositeVictim.of(
-                            space.arim.libertybans.api.CompositeVictim.WILDCARD_UUID,
-                            netAddr
-                    ));
-                }
-
-                return lb.getSelector()
-                        .selectionBuilder()
-                        .victims(space.arim.libertybans.api.select.SelectionPredicate.matchingAnyOf(victimSet))
-                        .selectAll()
-                        .build()
-                        .getAllSpecificPunishments(space.arim.libertybans.api.select.SortPunishments.NEWEST_FIRST)
-                        .toCompletableFuture()
-                        .thenApply(punishments -> {
-                            List<PunishmentRecord> records = new ArrayList<>();
-                            if (punishments != null) {
-                                for (space.arim.libertybans.api.punish.Punishment p : punishments) {
-                                    String type = p.getType() != null ? p.getType().name() : "UNKNOWN";
-                                    String reason = p.getReason() != null ? p.getReason() : "-";
-                                    String operatorStr = "Konsoli";
-                                    if (p.getOperator() instanceof space.arim.libertybans.api.PlayerOperator po) {
-                                        Player opPlayer = server.getPlayer(po.getUUID()).orElse(null);
-                                        if (opPlayer != null) {
-                                            operatorStr = opPlayer.getUsername();
-                                        } else {
-                                            try {
-                                                operatorStr = lb.getUserResolver()
-                                                        .lookupName(po.getUUID())
-                                                        .toCompletableFuture()
-                                                        .getNow(Optional.empty())
-                                                        .orElse(po.getUUID().toString());
-                                            } catch (Throwable ignored) {
-                                                operatorStr = po.getUUID().toString();
-                                            }
-                                        }
-                                    } else if (p.getOperator() instanceof space.arim.libertybans.api.ConsoleOperator) {
-                                        operatorStr = "Konsoli";
-                                    } else if (p.getOperator() != null) {
-                                        operatorStr = p.getOperator().toString();
-                                    }
-                                    boolean permanent = p.isPermanent();
-                                    boolean expired = p.isExpired();
-
-                                    long start = 0L;
-                                    if (p.getStartDate() != null) {
-                                        try {
-                                            start = p.getStartDate().toEpochMilli();
-                                        } catch (ArithmeticException e) {
-                                            start = 0L;
-                                        }
-                                    }
-
-                                    long end = -1L;
-                                    if (!permanent && p.getEndDate() != null) {
-                                        try {
-                                            end = p.getEndDate().toEpochMilli();
-                                        } catch (ArithmeticException e) {
-                                            end = -1L;
-                                        }
-                                    }
-
-                                    records.add(new PunishmentRecord(type, reason, operatorStr, start, end, expired, permanent));
-                                }
-                            }
-                            logger.info("Found {} punishment(s) in LibertyBans for {}", records.size(), uuid);
-                            return records;
-                        });
-            } else {
-                logger.warn("LibertyBans provider not found in Omnibus registry.");
-            }
-        } catch (Throwable t) {
-            logger.warn("Error while querying LibertyBans: {}", t.getMessage(), t);
-        }
-        return CompletableFuture.completedFuture(Collections.emptyList());
-    }
-
-    private void sendPunishmentsResponse(ServerConnection conn, String requestId, List<PunishmentRecord> records) {
-        if (conn == null) {
-            logger.warn("Cannot send punishment response: ServerConnection is null for request {}", requestId);
-            return;
-        }
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            DataOutputStream out = new DataOutputStream(baos);
-            out.writeUTF("response_punishments");
-            out.writeUTF(requestId);
-            out.writeInt(records.size());
-            for (PunishmentRecord r : records) {
-                out.writeUTF(r.type());
-                out.writeUTF(r.reason());
-                out.writeUTF(r.operator());
-                out.writeLong(r.startDateMillis());
-                out.writeLong(r.endDateMillis());
-                out.writeBoolean(r.expired());
-                out.writeBoolean(r.permanent());
-            }
-            byte[] bytes = baos.toByteArray();
-            boolean sent = conn.sendPluginMessage(PROFILE_CHANNEL, bytes);
-            if (!sent) {
-                conn.getServer().sendPluginMessage(PROFILE_CHANNEL, bytes);
-            }
-            logger.info("Dispatched {} punishment record(s) to Paper for request {}", records.size(), requestId);
-        } catch (Exception e) {
-            logger.error("Failed to send punishments response: {}", e.getMessage(), e);
-        }
-    }
-
-    @Subscribe
-    public void onDisconnect(com.velocitypowered.api.event.connection.DisconnectEvent event) {
-        UUID uuid = event.getPlayer().getUniqueId();
-        discordDisabled.remove(uuid);
-        speakerDisabled.remove(uuid);
-        gahvilaPackEnabled.remove(uuid);
-        gahvilaPackConfigured.remove(uuid);
+        VelocityPunishmentManager pm = this.punishmentManager;
+        return pm != null
+                ? pm.queryPunishmentRecords(uuid)
+                : CompletableFuture.completedFuture(Collections.emptyList());
     }
 }

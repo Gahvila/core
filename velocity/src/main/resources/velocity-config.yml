@@ -25,6 +25,26 @@ gahvila-pack-hash: ""
 gahvila-pack-prompt: "Lataa resurssipaketti parasta pelikokemusta varten."
 # Whether the resource pack is mandatory to play on the proxy (default: false)
 gahvila-pack-required: false
+# Maximum seconds to hold a player in the configuration phase while loading the pack (default: 90)
+gahvila-pack-config-timeout-seconds: 90
+
+# -------------------------------------------------------
+# External MariaDB Database Storage
+# -------------------------------------------------------
+# Shared MariaDB database used by Velocity and Paper for player data
+# (playtime, prefixes, profile/pack settings, music prefs, particles).
+database:
+  enabled: true
+  host: "127.0.0.1"
+  port: 3306
+  database: "gahvilacore"
+  username: "gahvilacore"
+  password: ""
+  use-ssl: false
+  pool:
+    maximum-pool-size: 10
+    minimum-idle: 2
+    connection-timeout-ms: 5000
 
 # -------------------------------------------------------
 # Playback Defaults
@@ -33,6 +53,21 @@ gahvila-pack-required: false
 default-volume: 5
 # Whether crossfade between songs is enabled by default
 default-crossfade: true
+
+# -------------------------------------------------------
+# Music Stats & Visualisoija Particle Unlock
+# -------------------------------------------------------
+music-stats:
+  visualizer-unlock:
+    enabled: true
+    # Total active listening time required (1800s = 30 minutes)
+    required-listen-seconds: 1800
+    # Number of unique songs discovered
+    required-unique-songs: 10
+    # Number of full/counted track plays
+    required-plays: 15
+    # LuckPerms permission node granted automatically upon reaching the milestone
+    permission: "gahvilacore.particles.visualisoija"
 
 # -------------------------------------------------------
 # Allowed Minecraft Versions
@@ -131,6 +166,64 @@ slash-server:
     no-permission: "<red>Sinulla ei ole oikeutta siirtyä tälle palvelimelle.</red>"
 
 # -------------------------------------------------------
+# Chat Configuration (Velocity + SignedVelocity)
+# -------------------------------------------------------
+chat:
+  enabled: true
+  # Automatically convert links into clickable URLs in chat
+  format-links: true
+  # Format using MiniMessage. Placeholders: %gahvilacore_prefixandname%, <prefix_and_name>, <prefix>, <name>, <server>, <message>
+  format: "%gahvilacore_prefixandname% <yellow>»</yellow><reset> <message>"
+
+# -------------------------------------------------------
+# AFK Configuration
+# -------------------------------------------------------
+afk:
+  # Seconds of inactivity before marking a player AFK
+  timeout-seconds: 60
+
+# -------------------------------------------------------
+# Global Currency (Ⓖolikot)
+# -------------------------------------------------------
+currency:
+  enabled: true
+  # Amount of Ⓖolikot awarded per full hour of active (non-AFK) playtime
+  # Also used for retroactive playtime conversion when a player's account is first initialized
+  coins-per-hour: 0.5
+  # Notify players when their existing playtime is converted on first initialization
+  notify-init-conversion: true
+  # Notify players when they earn Ⓖolikot from completing a new hour of playtime
+  notify-playtime-reward: true
+  # Rank shop (/golikot kauppa and /profile -> Arvokauppa)
+  ranks:
+    enabled: true
+    # When true, upgrading to a higher rank only charges the price difference from your highest owned rank
+    upgrade-pricing: true
+    # Remove lower shop rank groups in LuckPerms when upgrading (never touches staff/legacy/default groups)
+    replace-lower-ranks: true
+    tiers:
+      mocha:
+        display-name: "Mocha"
+        luckperms-group: "mocha"
+        price: 50
+        description: "Aloitusarvo kahvilassa"
+      latte:
+        display-name: "Latte"
+        luckperms-group: "latte"
+        price: 125
+        description: "Keskitason arvo kahvilassa"
+      cortado:
+        display-name: "Cortado"
+        luckperms-group: "cortado"
+        price: 250
+        description: "Korkean tason arvo kahvilassa"
+      espresso:
+        display-name: "Espresso"
+        luckperms-group: "espresso"
+        price: 450
+        description: "Kahvilan arvostetuin arvo"
+
+# -------------------------------------------------------
 # Command Forwarder (Paper -> Velocity)
 # -------------------------------------------------------
 command-forwarder:
@@ -145,6 +238,17 @@ command-forwarder:
     - "hub"
     - "lobby"
     - "profile"
+    - "profiili"
+    - "lang"
+    - "language"
+    - "kieli"
+    - "prefix"
+    - "afk"
+    - "playtime"
+    - "golikot"
+    - "tpatoggle"
+    - "discord"
+    - "rules"
     - "ping"
     - "msg"
     - "tell"
@@ -175,7 +279,18 @@ motd:
 reconnect:
   # Whether to hold players in the world and automatically reconnect them when a subserver goes down
   enabled: true
-  # Timeout in seconds before falling back to lobby/aula or disconnecting (default: 60s)
+  # Whether to automatically route joining players to another online server if the primary server (e.g. aula) is offline
+  initial-fallback-enabled: true
+  # Priority order of fallback servers when the primary server is offline or reconnect holding times out
+  # Any other registered Velocity servers are also checked automatically after this list
+  fallback-servers:
+    - "aula"
+    - "lobby"
+    - "survival"
+    - "luova"
+  # Servers that should never be selected as automatic fallbacks
+  excluded-fallback-servers: []
+  # Timeout in seconds before falling back to an online server or disconnecting (default: 60s)
   timeout-seconds: 60
   # Action bar message shown while holding (%seconds% placeholder for remaining seconds)
   actionbar-message: "<gold><bold>Palvelin käynnistyy uudelleen...</bold></gold> <gray>Yhdistetään automaattisesti... (%seconds%s)</gray>"
@@ -183,6 +298,62 @@ reconnect:
   freeze-player: true
   # Subservers to exclude from reconnect holding (empty = all enabled)
   excluded-servers: []
+
+# -------------------------------------------------------
+# Command Whitelist & Subcommand Blacklist
+# -------------------------------------------------------
+# Messages use MiniMessage formatting (https://docs.advntr.dev/minimessage/format)
+command-whitelist:
+  enabled: true
+  messages:
+    prefix: ''
+    no_permission: Tuntematon komento.
+    no_such_subcommand: Tuntematon komento.
+    config_reloaded: '<yellow>Configuration reloaded.'
+    added_to_whitelist: '<yellow>Whitelisted command <gold>%s <yellow>for permission <gold>%s'
+    removed_from_whitelist: '<yellow>Removed command <gold>%s <yellow>from permission <gold>%s'
+    group_doesnt_exist: '<red>Group doesn''t exist or error occured'
+  groups:
+    default:
+      commands:
+        - msg
+        - tell
+        - w
+        - whisper
+        - r
+        - reply
+        - server
+        - servers
+        - hub
+        - aula
+        - ping
+        - survival
+        - luova
+        - creative
+        - glist
+        - music
+        - profile
+        - profiili
+        - lang
+        - language
+        - kieli
+        - prefix
+        - afk
+        - playtime
+        - golikot
+        - tpatoggle
+        - discord
+        - rules
+      subcommands: []
+
+# -------------------------------------------------------
+# Proxy-Wide Punishments (/ban, /tempban, /unban, /mute, /tempmute, /unmute, /kick, /history, /alts)
+# -------------------------------------------------------
+punishments:
+  enabled: true
+  broadcast-bans: true
+  broadcast-mutes: true
+  broadcast-kicks: true
 
 
 
